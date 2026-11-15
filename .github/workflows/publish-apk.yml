@@ -44,7 +44,14 @@ jobs:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
           STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          FIREBASE_SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
         run: |
+          if [ -n "$FIREBASE_SA" ]; then
+            echo "firebase_enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "firebase_enabled=false" >> "$GITHUB_OUTPUT"
+          fi
+
           if [ -n "$KEYSTORE_BASE64" ] && [ -n "$STORE_PASSWORD" ] && [ -n "$KEY_PASSWORD" ]; then
             echo "Building signed Release APK..."
             echo "$KEYSTORE_BASE64" | base64 -d > my-upload-key.jks
@@ -82,16 +89,16 @@ jobs:
         with:
           tag_name: ${{ steps.meta.outputs.tag }}
           name: "MessMate ${{ steps.meta.outputs.tag }}"
-          body: ${{ inputs.release_notes || 'MessMate Android APK Release' }}
+          body: ${{ github.event.inputs.release_notes || 'MessMate Android APK Release' }}
           make_latest: true
           files: ${{ steps.build.outputs.apk_path }}
 
       - name: Distribute via Firebase App Distribution
-        if: ${{ secrets.FIREBASE_SERVICE_ACCOUNT != '' }}
+        if: steps.build.outputs.firebase_enabled == 'true'
         uses: wzieba/Firebase-Distribution-Github-Action@v1
         with:
           appId: "1:1048575882327:android:f8df4cb997fcb64f5b9f12"
           serviceCredentialsFileContent: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
           groups: "mess-members"
-          releaseNotes: ${{ inputs.release_notes || 'MessMate latest update' }}
+          releaseNotes: ${{ github.event.inputs.release_notes || 'MessMate latest update' }}
           file: ${{ steps.build.outputs.apk_path }}
