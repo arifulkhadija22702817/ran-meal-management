@@ -88,7 +88,7 @@ fun AuthScreen(
     onMemberAuthSuccess: () -> Unit = {},
     onAdminAuthRequested: () -> Unit = {},
     onAdminAuthSuccess: () -> Unit = {},
-    onRequestAdminOtp: (String, () -> Unit) -> Unit = { _, cb -> cb() },
+    onRequestAdminOtp: (String, (Boolean, String) -> Unit) -> Unit = { _, cb -> cb(true, "") },
     onVerifyAdminOtp: (String, String, () -> Unit, (String) -> Unit) -> Unit = { _, _, s, _ -> s() },
     onAuthSuccess: () -> Unit = onMemberAuthSuccess
 ) {
@@ -155,14 +155,14 @@ fun AuthScreen(
     // Professional Admin Password Recovery Dialog (Forgot Password)
     if (showRecoveryDialog) {
         AdminPasswordRecoveryDialog(
-            targetEmail = if (adminTargetEmail.isNotBlank()) adminTargetEmail else managerEmail,
+            targetEmail = managerEmail.ifBlank { adminTargetEmail },
             language = language,
             onDismiss = {
                 showRecoveryDialog = false
                 onMemberAuthSuccess()
             },
-            onRequestOtp = { email, onSent ->
-                onRequestAdminOtp(email, onSent)
+            onRequestOtp = { email, onResult ->
+                onRequestAdminOtp(email, onResult)
             },
             onVerifyOtp = { code, email, onSuccess, onFailure ->
                 onVerifyAdminOtp(code, email, onSuccess, onFailure)

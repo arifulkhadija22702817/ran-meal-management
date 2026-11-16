@@ -50,12 +50,18 @@ jobs:
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
           DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
           GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+          OTP_EMAIL_WEBHOOK_URL: ${{ secrets.OTP_EMAIL_WEBHOOK_URL }}
           FIREBASE_SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
         run: |
           if [ -n "$FIREBASE_SA" ]; then
             echo "firebase_enabled=true" >> "$GITHUB_OUTPUT"
           else
             echo "firebase_enabled=false" >> "$GITHUB_OUTPUT"
+          fi
+
+          if [ -n "$OTP_EMAIL_WEBHOOK_URL" ]; then
+            echo "Configuring OTP_EMAIL_WEBHOOK_URL in .env..."
+            printf 'OTP_EMAIL_WEBHOOK_URL=%s\n' "$OTP_EMAIL_WEBHOOK_URL" > .env
           fi
 
           if [ ! -f app/google-services.json ]; then

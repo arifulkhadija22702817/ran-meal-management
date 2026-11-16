@@ -496,28 +496,72 @@ class MessViewModel(
         }
     }
 
-    fun requestAdminOtp(targetEmail: String, onSent: () -> Unit = {}) {
-        com.example.data.service.AdminOtpService.generateOtp(targetEmail)
-        com.example.data.service.AdminOtpService.sendOtpEmail(targetEmail) { _, msg ->
+    fun requestAdminOtp(
+        @Suppress("UNUSED_PARAMETER") targetEmail: String = "",
+        onResult: (Boolean, String) -> Unit = { _, _ -> }
+    ) {
+        val authorizedAdminEmail = messState.value?.managerEmail?.trim()?.lowercase().orEmpty()
+        val signedInEmail = currentUserEmail?.trim()?.lowercase().orEmpty()
+
+        if (authorizedAdminEmail.isBlank() || authorizedAdminEmail.contains("placeholder")) {
+            val msg = if (_currentLanguage.value == Language.BENGALI)
+                "কোনো অনুমোদিত অ্যাডমিন জিমেইল নিবন্ধিত নেই।"
+            else
+                "No authorized Admin Gmail is registered."
+            onResult(false, msg)
+            return
+        }
+
+        if (signedInEmail.isNotBlank() && signedInEmail != authorizedAdminEmail) {
+            val msg = if (_currentLanguage.value == Language.BENGALI)
+                "কোড শুধুমাত্র অনুমোদিত অ্যাডমিন জিমেইল ($authorizedAdminEmail)-এ পাঠানো যাবে। অন্য কোনো জিমেইলে পাঠানো যাবে না।"
+            else
+                "Verification code can only be sent to the authorized Admin Gmail ($authorizedAdminEmail)."
+            onResult(false, msg)
+            return
+        }
+
+        // Force OTP generation & email strictly to the registered Admin Gmail only
+        com.example.data.service.AdminOtpService.generateOtp(authorizedAdminEmail)
+        com.example.data.service.AdminOtpService.sendOtpEmail(authorizedAdminEmail) { success, msg ->
             _userMessage.value = msg
-            onSent()
+            onResult(success, msg)
         }
     }
 
     fun verifyAdminOtp(
         enteredCode: String,
-        userEmail: String,
+        @Suppress("UNUSED_PARAMETER") userEmail: String = "",
         onSuccess: () -> Unit = {},
         onFailure: (String) -> Unit = {}
     ) {
-        val (success, msg) = com.example.data.service.AdminOtpService.verifyOtp(enteredCode, userEmail)
+        val authorizedAdminEmail = messState.value?.managerEmail?.trim()?.lowercase().orEmpty()
+        val signedInEmail = currentUserEmail?.trim()?.lowercase().orEmpty()
+
+        if (authorizedAdminEmail.isBlank() || authorizedAdminEmail.contains("placeholder")) {
+            onFailure(
+                if (_currentLanguage.value == Language.BENGALI) "কোনো অনুমোদিত অ্যাডমিন জিমেইল পাওয়া যায়নি।"
+                else "No authorized Admin Gmail found."
+            )
+            return
+        }
+
+        if (signedInEmail.isNotBlank() && signedInEmail != authorizedAdminEmail) {
+            onFailure(
+                if (_currentLanguage.value == Language.BENGALI)
+                    "শুধুমাত্র অনুমোদিত অ্যাডমিন জিমেইল ($authorizedAdminEmail) কোড যাচাই করতে পারবে।"
+                else
+                    "Only the authorized Admin Gmail ($authorizedAdminEmail) can verify this code."
+            )
+            return
+        }
+
+        val (success, msg) = com.example.data.service.AdminOtpService.verifyOtp(enteredCode, authorizedAdminEmail)
         if (success) {
-            _isAdminAuthenticated.value = true
-            _userMessage.value = "স্বাগতম অ্যাডমিন! ২-স্টেপ যাচাইকরণ সফল হয়েছে।"
             viewModelScope.launch {
                 repository.logAudit(
-                    action = "ADMIN_2FA_VERIFIED",
-                    details = "Admin successfully authenticated with email OTP verification"
+                    action = "ADMIN_OTP_VERIFIED",
+                    details = "Admin verified 6-digit Gmail recovery OTP for $authorizedAdminEmail"
                 )
             }
             onSuccess()

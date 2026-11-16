@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -22,6 +23,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
@@ -40,7 +42,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -49,16 +53,21 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.service.AdminOtpService
 import com.example.ui.Language
 import com.example.ui.theme.AmberSecondary
 import com.example.ui.theme.EmeraldPrimary
 import com.example.util.AdminPasswordValidator
+import kotlinx.coroutines.delay
 
 /**
  * Live Password Criteria Checklist:
@@ -497,27 +506,42 @@ fun AdminPasswordVerificationDialog(
  * Allows verified admin Gmail to receive a 6-digit OTP code,
  * verify it, and reset their Admin Password in Firebase Firestore.
  */
+/**
+ * Admin Password Recovery Dialog:
+ * Strictly locked to the single registered Admin Gmail (no option to send to any other Gmail).
+ * Dispatches a real 6-digit OTP to the Admin's Gmail inbox, verifies it, and sets a new password.
+ */
 @Composable
 fun AdminPasswordRecoveryDialog(
     targetEmail: String,
     language: Language,
     onDismiss: () -> Unit,
-    onRequestOtp: (email: String, onSent: () -> Unit) -> Unit,
+    onRequestOtp: (email: String, onResult: (Boolean, String) -> Unit) -> Unit,
     onVerifyOtp: (enteredCode: String, email: String, onSuccess: () -> Unit, onFailure: (String) -> Unit) -> Unit,
     onRecoverPassword: (newPassword: String, onSuccess: () -> Unit, onFailure: (String) -> Unit) -> Unit,
     onSuccess: () -> Unit
 ) {
     var otpCode by remember { mutableStateOf("") }
     var isOtpSent by remember { mutableStateOf(false) }
+    var isSendingOtp by remember { mutableStateOf(false) }
     var isOtpVerified by remember { mutableStateOf(false) }
+    var statusBanner by remember { mutableStateOf<String?>(null) }
+    var remainingSeconds by remember { mutableIntStateOf(0) }
     var newPassword by remember { mutableStateOf("") }
     var confirmPassword by remember { mutableStateOf("") }
     var passwordVisible by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var isSubmitting by remember { mutableStateOf(false) }
 
+    LaunchedEffect(isOtpSent, isOtpVerified) {
+        while (isOtpSent && !isOtpVerified) {
+            remainingSeconds = AdminOtpService.getRemainingSeconds()
+            delay(1000L)
+        }
+    }
+
     AlertDialog(
-        onDismissRequest = { if (!isSubmitting) onDismiss() },
+        onDismissRequest = { if (!isSubmitting && !isSendingOtp) onDismiss() },
         title = {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
@@ -542,7 +566,7 @@ fun AdminPasswordRecoveryDialog(
                         fontSize = 18.sp
                     )
                     Text(
-                        text = if (language == Language.BENGALI) "সিকিউরিটি ওটিপি ও নতুন পাসওয়ার্ড" else "Security OTP & Password Reset",
+                        text = if (language == Language.BENGALI) "অনুমোদিত অ্যাডমিন জিমেইল ভেরিফিকেশন" else "Authorized Admin Gmail OTP",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -551,20 +575,28 @@ fun AdminPasswordRecoveryDialog(
         },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                // Locked authorized admin Gmail (read-only: cannot be changed to any other email)
                 Surface(
                     color = EmeraldPrimary.copy(alpha = 0.1f),
                     shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(1.dp, EmeraldPrimary.copy(alpha = 0.3f)),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(modifier = Modifier.padding(10.dp)) {
                         Text(
-                            text = if (language == Language.BENGALI) "অ্যাডমিন জিমেইল:" else "Admin Gmail:",
+                            text = if (language == Language.BENGALI)
+                                "অনুমোদিত অ্যাডমিন জিমেইল (শুধু এখানেই কোড যাবে):"
+                            else
+                                "Authorized Admin Gmail (code sent here only):",
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
                             color = EmeraldPrimary
                         )
+                        Spacer(modifier = Modifier.height(2.dp))
                         Text(
-                            text = targetEmail,
+                            text = targetEmail.ifBlank {
+                                if (language == Language.BENGALI) "কোনো অ্যাডমিন জিমেইল সেট করা নেই" else "No Admin Gmail configured"
+                            },
                             style = MaterialTheme.typography.bodySmall,
                             fontWeight = FontWeight.SemiBold
                         )
@@ -572,124 +604,176 @@ fun AdminPasswordRecoveryDialog(
                 }
 
                 if (!isOtpVerified) {
-                    // Step 1: Request & Verify 6-digit OTP
                     Text(
                         text = if (language == Language.BENGALI)
-                            "পাসওয়ার্ড রিকভার করতে আপনার জিমেইলে পাঠানো ৬-সংখ্যার সিকিউরিটি কোড দিন:"
+                            "অন্য কোনো জিমেইলে কোড পাঠানোর সুযোগ নেই। আপনার অনুমোদিত অ্যাডমিন জিমেইল ইনবক্সে ৬-সংখ্যার কোড পেতে নিচে ক্লিক করুন:"
                         else
-                            "Enter the 6-digit security code sent to your Gmail:",
+                            "Codes are strictly sent only to the authorized Admin Gmail inbox. Tap below to send your 6-digit code:",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        OutlinedTextField(
-                            value = otpCode,
-                            onValueChange = {
-                                if (it.length <= 6) {
-                                    otpCode = it
-                                    errorMessage = null
-                                }
-                            },
-                            label = { Text(if (language == Language.BENGALI) "৬-ডিজিট কোড" else "6-digit OTP") },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            singleLine = true,
-                            modifier = Modifier.weight(1f)
-                        )
-                        Button(
-                            onClick = {
-                                onRequestOtp(targetEmail) {
+                    Button(
+                        onClick = {
+                            if (targetEmail.isBlank()) {
+                                errorMessage = if (language == Language.BENGALI)
+                                    "অনুমোদিত অ্যাডমিন জিমেইল পাওয়া যায়নি।"
+                                else
+                                    "No authorized Admin Gmail found."
+                                return@Button
+                            }
+                            errorMessage = null
+                            isSendingOtp = true
+                            onRequestOtp(targetEmail) { success, msg ->
+                                isSendingOtp = false
+                                if (success) {
                                     isOtpSent = true
+                                    statusBanner = msg
+                                    remainingSeconds = AdminOtpService.getRemainingSeconds()
                                     errorMessage = null
+                                } else {
+                                    isOtpSent = false
+                                    statusBanner = null
+                                    errorMessage = msg
                                 }
-                            },
-                            colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary),
-                            modifier = Modifier.height(56.dp)
-                        ) {
-                            Text(if (!isOtpSent) (if (language == Language.BENGALI) "কোড পাঠান" else "Send") else (if (language == Language.BENGALI) "পুনরায় পাঠান" else "Resend"))
+                            }
+                        },
+                        enabled = !isSendingOtp && targetEmail.isNotBlank(),
+                        colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("send_admin_otp_btn")
+                    ) {
+                        if (isSendingOtp) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(16.dp),
+                                color = Color.White,
+                                strokeWidth = 2.dp
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(if (language == Language.BENGALI) "জিমেইলে কোড পাঠানো হচ্ছে..." else "Sending to Gmail...")
+                        } else {
+                            Icon(
+                                imageVector = if (isOtpSent) Icons.Default.Refresh else Icons.Default.Email,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                if (!isOtpSent)
+                                    (if (language == Language.BENGALI) "অ্যাডমিন জিমেইলে কোড পাঠান" else "Send Code to Admin Gmail")
+                                else
+                                    (if (language == Language.BENGALI) "পুনরায় কোড পাঠান" else "Resend Code")
+                            )
                         }
                     }
 
-                    if (isOtpSent) {
+                    if (isOtpSent && statusBanner != null) {
                         Surface(
                             color = EmeraldPrimary.copy(alpha = 0.12f),
                             shape = RoundedCornerShape(8.dp),
-                            border = androidx.compose.foundation.BorderStroke(1.dp, EmeraldPrimary.copy(alpha = 0.4f)),
+                            border = BorderStroke(1.dp, EmeraldPrimary.copy(alpha = 0.4f)),
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            Row(
-                                modifier = Modifier.padding(12.dp),
-                                verticalAlignment = Alignment.Top
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Email,
-                                    contentDescription = null,
-                                    tint = EmeraldPrimary,
-                                    modifier = Modifier.size(20.dp)
+                            Column(modifier = Modifier.padding(10.dp)) {
+                                Text(
+                                    text = if (language == Language.BENGALI) "✓ জিমেইল ইনবক্সে কোড পাঠানো হয়েছে!" else "✓ Code Sent to Gmail Inbox!",
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 13.sp,
+                                    color = EmeraldPrimary
                                 )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Column {
-                                    Text(
-                                        text = if (language == Language.BENGALI)
-                                            "✓ সিকিউরিটি কোড পাঠানো হয়েছে!"
-                                        else
-                                            "✓ Security Code Sent!",
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 13.sp,
-                                        color = EmeraldPrimary
-                                    )
-                                    Spacer(modifier = Modifier.height(2.dp))
-                                    Text(
-                                        text = if (language == Language.BENGALI)
-                                            "আপনার অ্যাডমিন জিমেইলে ($targetEmail) ৬-সংখ্যার সিকিউরিটি কোড পাঠানো হয়েছে। অনুগ্রহ করে আপনার জিমেইল ইনবক্স বা স্প্যাম ফোল্ডার চেক করুন এবং কোডটি নিচে লিখে 'কোড যাচাই করুন' বাটনে চাপ দিন।"
-                                        else
-                                            "A 6-digit security code has been sent to your Admin Gmail ($targetEmail). Please check your Inbox or Spam folder and enter the code below.",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text(
+                                    text = if (language == Language.BENGALI)
+                                        "$statusBanner ইনবক্স বা Spam ফোল্ডার চেক করে নিচে ৬-সংখ্যার কোডটি লিখুন।"
+                                    else
+                                        "$statusBanner Check Inbox or Spam folder and enter the 6-digit code below.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Spacer(modifier = Modifier.height(4.dp))
+                                val mins = remainingSeconds / 60
+                                val secs = remainingSeconds % 60
+                                val timeText = String.format("%02d:%02d", mins, secs)
+                                Text(
+                                    text = if (remainingSeconds > 0)
+                                        (if (language == Language.BENGALI) "মেয়াদ বাকি: $timeText" else "Expires in: $timeText")
+                                    else
+                                        (if (language == Language.BENGALI) "কোডের মেয়াদ শেষ — পুনরায় পাঠান" else "Code expired — resend"),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (remainingSeconds > 30) EmeraldPrimary else MaterialTheme.colorScheme.error
+                                )
                             }
                         }
-                    }
 
-                    Button(
-                        onClick = {
-                            if (otpCode.length != 6) {
-                                errorMessage = if (language == Language.BENGALI) "৬-সংখ্যার কোড দিন" else "Enter 6-digit code"
-                                return@Button
-                            }
-                            isSubmitting = true
-                            onVerifyOtp(
-                                otpCode,
-                                targetEmail,
-                                {
-                                    isSubmitting = false
-                                    isOtpVerified = true
+                        OutlinedTextField(
+                            value = otpCode,
+                            onValueChange = { input ->
+                                if (input.length <= 6 && input.all { it.isDigit() }) {
+                                    otpCode = input
                                     errorMessage = null
-                                },
-                                { err ->
-                                    isSubmitting = false
-                                    errorMessage = err
                                 }
-                            )
-                        },
-                        enabled = otpCode.length == 6 && !isSubmitting,
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = ButtonDefaults.buttonColors(containerColor = AmberSecondary)
-                    ) {
-                        Text(if (language == Language.BENGALI) "কোড যাচাই করুন" else "Verify Code")
+                            },
+                            label = { Text(if (language == Language.BENGALI) "জিমেইল থেকে পাওয়া ৬-ডিজিট কোড" else "6-Digit Code from Gmail") },
+                            placeholder = {
+                                Text(
+                                    text = "• • • • • •",
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            },
+                            textStyle = TextStyle(
+                                fontSize = 20.sp,
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 6.sp,
+                                textAlign = TextAlign.Center,
+                                fontFamily = FontFamily.Monospace
+                            ),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            singleLine = true,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("recovery_otp_input")
+                        )
+
+                        Button(
+                            onClick = {
+                                if (otpCode.length != 6) {
+                                    errorMessage = if (language == Language.BENGALI) "৬-সংখ্যার কোড সম্পূর্ণ লিখুন" else "Enter 6-digit code"
+                                    return@Button
+                                }
+                                isSubmitting = true
+                                onVerifyOtp(
+                                    otpCode,
+                                    targetEmail,
+                                    {
+                                        isSubmitting = false
+                                        isOtpVerified = true
+                                        errorMessage = null
+                                    },
+                                    { err ->
+                                        isSubmitting = false
+                                        errorMessage = err
+                                    }
+                                )
+                            },
+                            enabled = otpCode.length == 6 && !isSubmitting,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("verify_recovery_otp_btn"),
+                            colors = ButtonDefaults.buttonColors(containerColor = AmberSecondary)
+                        ) {
+                            Text(if (language == Language.BENGALI) "কোড যাচাই করুন" else "Verify Code")
+                        }
                     }
                 } else {
                     // Step 2: Set New Password
                     Text(
                         text = if (language == Language.BENGALI)
-                            "কোড যাচাই সফল! এবার আপনার মেসের জন্য নতুন ৮-১২ অক্ষরের পাসওয়ার্ড নির্ধারণ করুন:"
+                            "✓ কোড যাচাই সফল! এবার আপনার নতুন ৮-১২ অক্ষরের অ্যাডমিন পাসওয়ার্ড দিন:"
                         else
-                            "Code verified! Set your new 8-12 character admin password:",
+                            "✓ Code verified! Set your new 8-12 character admin password:",
                         style = MaterialTheme.typography.bodySmall,
                         fontWeight = FontWeight.SemiBold,
                         color = EmeraldPrimary
@@ -784,7 +868,7 @@ fun AdminPasswordRecoveryDialog(
             }
         },
         dismissButton = {
-            OutlinedButton(onClick = onDismiss, enabled = !isSubmitting) {
+            OutlinedButton(onClick = onDismiss, enabled = !isSubmitting && !isSendingOtp) {
                 Text(if (language == Language.BENGALI) "বাতিল" else "Cancel")
             }
         }

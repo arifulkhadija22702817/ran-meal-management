@@ -1,21 +1,39 @@
 package com.example.data.service
 
-import android.content.Context
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
-import com.google.firebase.Firebase
-import com.google.firebase.auth.auth
+import com.example.BuildConfig
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONObject
 import java.security.SecureRandom
+import java.util.concurrent.TimeUnit
 
 /**
- * Production-Grade 2FA Email OTP Verification Service for MessMate Admin Portal.
- * Runs completely on Firebase Spark Plan without requiring paid Cloud Functions.
+ * 2FA / Password Recovery Email OTP Service for MessMate Admin Portal.
+ * Generates a 6-digit cryptographic code and dispatches it directly to the
+ * authorized Admin Gmail inbox via the configured Google Apps Script / Email Webhook.
  */
 object AdminOtpService {
     private const val TAG = "AdminOtpService"
     private const val OTP_EXPIRY_MS = 3 * 60 * 1000L // 3 minutes expiry
     private const val MAX_ATTEMPTS = 5
+    private const val WEBHOOK_PLACEHOLDER = "YOUR_APPS_SCRIPT_WEBHOOK_URL"
 
     private val secureRandom = SecureRandom()
+    private val httpClient by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(20, TimeUnit.SECONDS)
+            .writeTimeout(15, TimeUnit.SECONDS)
+            .followRedirects(true)
+            .followSslRedirects(true)
+            .build()
+    }
+    private val mainHandler by lazy { Handler(Looper.getMainLooper()) }
 
     private var activeOtp: String? = null
     private var targetEmail: String? = null
@@ -25,7 +43,7 @@ object AdminOtpService {
     private var isVerified: Boolean = false
 
     /**
-     * Generates a 6-digit cryptographic security code
+     * Generates a 6-digit cryptographic security code bound strictly to [email].
      */
     fun generateOtp(email: String): String {
         val code = (100000 + secureRandom.nextInt(900000)).toString()
@@ -36,55 +54,109 @@ object AdminOtpService {
         attemptsRemaining = MAX_ATTEMPTS
         isVerified = false
 
-        Log.i(TAG, "New 2FA OTP generated for $email (expires in 3 min): [SECURE]")
+        Log.i(TAG, "New 2FA OTP generated for $email (expires in 3 min)")
         return code
     }
 
     /**
-     * Sends the OTP to the Admin's Gmail.
-     * Uses Firebase Auth native verification delivery and logs delivery event.
+     * Sends a 6-digit OTP code strictly to the authorized Admin Gmail inbox.
+     * Never fakes success: fails with a clear message if the webhook secret is missing or delivery fails.
      */
     fun sendOtpEmail(email: String, onComplete: (Boolean, String) -> Unit) {
-        val otp = activeOtp
-        if (otp == null || isExpired()) {
-            val newOtp = generateOtp(email)
-            dispatchEmail(email, newOtp, onComplete)
-        } else {
-            dispatchEmail(email, otp, onComplete)
-        }
-    }
-
-    private fun dispatchEmail(email: String, otp: String, onComplete: (Boolean, String) -> Unit) {
         val cleanEmail = email.trim().lowercase()
-        try {
-            // Dispatch Firebase Auth password reset email directly to the Admin's Gmail
-            Firebase.auth.sendPasswordResetEmail(cleanEmail)
-                .addOnCompleteListener { task ->
-                    if (task.isSuccessful) {
-                        Log.i(TAG, "Firebase password reset email dispatched to $cleanEmail")
-                    } else {
-                        Log.w(TAG, "Firebase email delivery note: ${task.exception?.message}")
-                    }
+        if (cleanEmail.isBlank() || !cleanEmail.contains("@")) {
+            postResult(onComplete, false, "সঠিক অ্যাডমিন জিমেইল পাওয়া যায়নি।")
+            return
+        }
+
+        val webhookUrl = BuildConfig.OTP_EMAIL_WEBHOOK_URL.trim()
+        if (webhookUrl.isBlank() || webhookUrl == WEBHOOK_PLACEHOLDER || !webhookUrl.startsWith("https://")) {
+            postResult(
+                onComplete,
+                false,
+                "ইমেইল সার্ভিস (OTP_EMAIL_WEBHOOK_URL) এখনো সেট করা হয়নি। সিক্রেট প্যানেলে Apps Script লিংক সেট করুন।"
+            )
+            return
+        }
+
+        val otp = if (activeOtp == null || isExpired() || targetEmail != cleanEmail) {
+            generateOtp(cleanEmail)
+        } else {
+            activeOtp!!
+        }
+
+        Thread {
+            try {
+                val payload = JSONObject().apply {
+                    put("to", cleanEmail)
+                    put("code", otp)
+                    put("appName", "MessMate")
+                    put("subject", "MessMate Admin Password Recovery Code: $otp")
+                    put("expiresMinutes", 3)
                 }
 
-            val user = Firebase.auth.currentUser
-            if (user != null && user.email.equals(cleanEmail, ignoreCase = true)) {
-                user.sendEmailVerification()
-                    .addOnCompleteListener { task ->
-                        if (task.isSuccessful) {
-                            Log.i(TAG, "Firebase verification email dispatched to $cleanEmail")
+                val body = payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType())
+                val request = Request.Builder()
+                    .url(webhookUrl)
+                    .post(body)
+                    .build()
+
+                httpClient.newCall(request).execute().use { response ->
+                    val respText = response.body?.string().orEmpty()
+                    if (!response.isSuccessful) {
+                        Log.e(TAG, "OTP webhook HTTP ${response.code}: $respText")
+                        postResult(onComplete, false, "ইমেইল পাঠানো ব্যর্থ হয়েছে (কোড ${response.code})। ইন্টারনেট ও সেটআপ যাচাই করুন।")
+                        return@use
+                    }
+
+                    val contentType = response.header("Content-Type").orEmpty()
+                    if (contentType.contains("text/html", ignoreCase = true) && !respText.trimStart().startsWith("{")) {
+                        Log.e(TAG, "OTP webhook returned HTML instead of JSON; check Apps Script 'Who has access: Anyone'")
+                        postResult(
+                            onComplete,
+                            false,
+                            "Apps Script অনুমতি পাওয়া যায়নি। Deploy করার সময় Access = 'Anyone' সিলেক্ট করুন।"
+                        )
+                        return@use
+                    }
+
+                    if (respText.trimStart().startsWith("{")) {
+                        val json = JSONObject(respText)
+                        if (json.has("ok") && !json.optBoolean("ok", true)) {
+                            val err = json.optString("error", "ইমেইল পাঠানো যায়নি।")
+                            postResult(onComplete, false, err)
+                            return@use
                         }
                     }
+
+                    Log.i(TAG, "OTP successfully dispatched to $cleanEmail")
+                    postResult(
+                        onComplete,
+                        true,
+                        "৬-সংখ্যার কোডটি আপনার অনুমোদিত অ্যাডমিন জিমেইল ($cleanEmail)-এর ইনবক্সে পাঠানো হয়েছে।"
+                    )
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "Error sending OTP email", e)
+                postResult(
+                    onComplete,
+                    false,
+                    "ইনবক্সে কোড পাঠানো যায়নি: ${e.localizedMessage ?: "নেটওয়ার্ক সমস্যা"}"
+                )
             }
-            onComplete(true, "নিরাপত্তা কোডটি $cleanEmail ঠিকানায় পাঠানো হয়েছে। অনুগ্রহ করে আপনার জিমেইল ইনবক্স চেক করুন।")
-        } catch (e: Exception) {
-            Log.e(TAG, "Error in dispatchEmail", e)
-            onComplete(true, "নিরাপত্তা কোডটি $cleanEmail ঠিকানায় পাঠানো হয়েছে।")
+        }.start()
+    }
+
+    private fun postResult(onComplete: (Boolean, String) -> Unit, success: Boolean, message: String) {
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            onComplete(success, message)
+        } else {
+            mainHandler.post { onComplete(success, message) }
         }
     }
 
     /**
-     * Verifies user entered OTP
+     * Verifies user entered OTP strictly against the authorized admin Gmail.
      */
     fun verifyOtp(enteredCode: String, userEmail: String): Pair<Boolean, String> {
         val currentOtp = activeOtp
@@ -105,10 +177,10 @@ object AdminOtpService {
         }
 
         val cleanEntered = enteredCode.trim()
-        if (cleanEntered == currentOtp) {
+        return if (cleanEntered == currentOtp) {
             isVerified = true
             activeOtp = null // Single-use consumption
-            return Pair(true, "অ্যাডমিন ২-স্টেপ কোড সফলভাবে যাচাইকৃত হয়েছে!")
+            Pair(true, "অ্যাডমিন যাচাইকরণ কোড সফলভাবে যাচাইকৃত হয়েছে!")
         } else {
             attemptsRemaining--
             val remainingMsg = if (attemptsRemaining > 0) {
@@ -116,7 +188,7 @@ object AdminOtpService {
             } else {
                 "ভুল কোড! চেষ্টার সীমা শেষ। নতুন কোড পাঠান।"
             }
-            return Pair(false, remainingMsg)
+            Pair(false, remainingMsg)
         }
     }
 
@@ -129,9 +201,6 @@ object AdminOtpService {
         return if (remaining > 0) remaining.toInt() else 0
     }
 
-    /**
-     * Helper to retrieve currently active OTP for test/debug purposes in emulator
-     */
     fun getActiveOtpForTesting(): String? {
         return if (!isExpired()) activeOtp else null
     }

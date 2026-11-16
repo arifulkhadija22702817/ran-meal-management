@@ -187,8 +187,8 @@ fun AppRoot() {
             onVerifyAdminPasswordAsync = { password, onSuccess, onFailure ->
                 viewModel.verifyAdminPassword(password, onSuccess, onFailure)
             },
-            onRequestAdminOtp = { email, onSent ->
-                viewModel.requestAdminOtp(email, onSent)
+            onRequestAdminOtp = { email, onResult ->
+                viewModel.requestAdminOtp(email, onResult)
             },
             onVerifyAdminOtp = { code, email, onSuccess, onFailure ->
                 viewModel.verifyAdminOtp(code, email, onSuccess, onFailure)
@@ -308,7 +308,7 @@ fun MainAppContent(
     }
 
     if (showRecoveryDialog) {
-        val recoveryTargetEmail = if (managerEmail.isNotBlank()) managerEmail else "arifulislamsaju.sdp@gmail.com"
+        val recoveryTargetEmail = if (hasManagerEmail) managerEmail else ""
         com.example.ui.components.AdminPasswordRecoveryDialog(
             targetEmail = recoveryTargetEmail,
             language = language,
@@ -316,8 +316,8 @@ fun MainAppContent(
                 showRecoveryDialog = false
                 onDismissAdminDialog()
             },
-            onRequestOtp = { email, onSent ->
-                viewModel.requestAdminOtp(email, onSent)
+            onRequestOtp = { email, onResult ->
+                viewModel.requestAdminOtp(email, onResult)
             },
             onVerifyOtp = { code, email, onSuccess, onFailure ->
                 viewModel.verifyAdminOtp(code, email, onSuccess, onFailure)
