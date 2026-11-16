@@ -61,14 +61,30 @@ jobs:
             echo "apk_path=app/build/outputs/apk/release/app-release.apk" >> "$GITHUB_OUTPUT"
             echo "build_type=release" >> "$GITHUB_OUTPUT"
           else
+            DECODED_OK=false
             if [ -f debug.keystore.base64 ]; then
               echo "Decoding debug.keystore.base64 from repo..."
-              tr -d '[:space:]' < debug.keystore.base64 | base64 -d > debug.keystore
-            elif [ -n "$DEBUG_KEYSTORE_BASE64" ]; then
+              if tr -d '[:space:]' < debug.keystore.base64 | base64 -d > debug.keystore 2>/dev/null && keytool -list -keystore debug.keystore -storepass android >/dev/null 2>&1; then
+                DECODED_OK=true
+              else
+                echo "WARNING: debug.keystore.base64 in repo could not be decoded."
+                rm -f debug.keystore
+              fi
+            fi
+
+            if [ "$DECODED_OK" = false ] && [ -n "$DEBUG_KEYSTORE_BASE64" ]; then
               echo "Decoding DEBUG_KEYSTORE_BASE64 from GitHub Secrets..."
-              echo "$DEBUG_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 -d > debug.keystore
-            else
-              echo "WARNING: Neither DEBUG_KEYSTORE_BASE64 secret nor debug.keystore.base64 found. Generating temporary debug.keystore..."
+              if printf '%s' "$DEBUG_KEYSTORE_BASE64" | tr -d '[:space:]"' | base64 -d > debug.keystore 2>/dev/null && keytool -list -keystore debug.keystore -storepass android >/dev/null 2>&1; then
+                DECODED_OK=true
+              else
+                echo "WARNING: DEBUG_KEYSTORE_BASE64 secret is invalid. Falling back to generated debug.keystore..."
+                rm -f debug.keystore
+              fi
+            fi
+
+            if [ "$DECODED_OK" = false ]; then
+              echo "Generating debug.keystore with keytool..."
+              rm -f debug.keystore
               keytool -genkeypair -v \
                 -keystore debug.keystore \
                 -storepass android \
@@ -79,6 +95,10 @@ jobs:
                 -validity 10000 \
                 -dname "CN=Android Debug,O=Android,C=US"
             fi
+
+            echo "Active debug.keystore fingerprints:"
+            keytool -list -v -keystore debug.keystore -storepass android | grep -E "SHA1:|SHA256:" || true
+
             gradle assembleDebug --no-daemon
             echo "apk_path=app/build/outputs/apk/debug/app-debug.apk" >> "$GITHUB_OUTPUT"
             echo "build_type=debug" >> "$GITHUB_OUTPUT"
