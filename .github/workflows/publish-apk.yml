@@ -52,6 +52,8 @@ jobs:
           GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
           OTP_EMAIL_WEBHOOK_URL: ${{ secrets.OTP_EMAIL_WEBHOOK_URL }}
           FIREBASE_SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          CI_VERSION_CODE: ${{ github.run_number }}
+          CI_VERSION_NAME: 1.0.${{ github.run_number }}
         run: |
           if [ -n "$FIREBASE_SA" ]; then
             echo "firebase_enabled=true" >> "$GITHUB_OUTPUT"
@@ -61,10 +63,10 @@ jobs:
 
           CLEAN_WEBHOOK=$(printf '%s' "$OTP_EMAIL_WEBHOOK_URL" | tr -d '[:space:]"')
           if [ -n "$CLEAN_WEBHOOK" ]; then
-            echo "OTP_EMAIL_WEBHOOK_URL configured from GitHub Secrets."
+            echo "OTP_EMAIL_WEBHOOK_URL configured from GitHub Secrets (length: ${#CLEAN_WEBHOOK})."
             printf 'OTP_EMAIL_WEBHOOK_URL=%s\n' "$CLEAN_WEBHOOK" > .env
           else
-            echo "WARNING: OTP_EMAIL_WEBHOOK_URL GitHub Secret is NOT set! Email OTP recovery will show not-configured in this APK."
+            echo "::warning::OTP_EMAIL_WEBHOOK_URL GitHub Secret is NOT set! Add it in GitHub Repo Settings -> Secrets -> Actions."
           fi
 
           if [ ! -f app/google-services.json ]; then
@@ -77,7 +79,7 @@ jobs:
             fi
           fi
 
-          GRADLE_FLAGS="--no-daemon --no-configuration-cache --console=plain -Dorg.gradle.jvmargs=-Xmx3g"
+          GRADLE_FLAGS="--no-daemon --no-configuration-cache --no-build-cache --console=plain -Dorg.gradle.jvmargs=-Xmx3g"
 
           if [ -n "$KEYSTORE_BASE64" ] && [ -n "$STORE_PASSWORD" ] && [ -n "$KEY_PASSWORD" ]; then
             echo "Building signed Release APK..."
