@@ -59,9 +59,12 @@ jobs:
             echo "firebase_enabled=false" >> "$GITHUB_OUTPUT"
           fi
 
-          if [ -n "$OTP_EMAIL_WEBHOOK_URL" ]; then
-            echo "Configuring OTP_EMAIL_WEBHOOK_URL in .env..."
-            printf 'OTP_EMAIL_WEBHOOK_URL=%s\n' "$OTP_EMAIL_WEBHOOK_URL" > .env
+          CLEAN_WEBHOOK=$(printf '%s' "$OTP_EMAIL_WEBHOOK_URL" | tr -d '[:space:]"')
+          if [ -n "$CLEAN_WEBHOOK" ]; then
+            echo "OTP_EMAIL_WEBHOOK_URL configured from GitHub Secrets."
+            printf 'OTP_EMAIL_WEBHOOK_URL=%s\n' "$CLEAN_WEBHOOK" > .env
+          else
+            echo "WARNING: OTP_EMAIL_WEBHOOK_URL GitHub Secret is NOT set! Email OTP recovery will show not-configured in this APK."
           fi
 
           if [ ! -f app/google-services.json ]; then
