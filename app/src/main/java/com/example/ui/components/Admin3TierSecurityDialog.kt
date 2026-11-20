@@ -1,6 +1,7 @@
 package com.example.ui.components
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -252,7 +253,11 @@ fun Admin3TierSecurityDialog(
                                     }
                                 },
                                 shape = RoundedCornerShape(20.dp),
-                                colors = ButtonDefaults.buttonColors(containerColor = AmberSecondary),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = Color(0xFFD97706),
+                                    contentColor = Color.White
+                                ),
+                                border = BorderStroke(1.dp, Color(0xFFFBBF24)),
                                 modifier = Modifier.height(34.dp)
                             ) {
                                 Text(
@@ -508,7 +513,11 @@ fun Admin3TierSecurityDialog(
                         }
                     },
                     enabled = enteredOtp.trim().length == 6 && !isVerifyingOtp,
-                    colors = ButtonDefaults.buttonColors(containerColor = AmberSecondary),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Color(0xFFD97706),
+                        contentColor = Color.White
+                    ),
+                    border = BorderStroke(1.dp, Color(0xFFFBBF24)),
                     modifier = Modifier.testTag("admin_3tier_confirm_otp_btn")
                 ) {
                     if (isVerifyingOtp) {
@@ -516,7 +525,10 @@ fun Admin3TierSecurityDialog(
                     } else {
                         Icon(Icons.Default.VerifiedUser, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text(if (language == Language.BENGALI) "ওটিপি যাচাই করে এগিয়ে যান" else "Verify OTP & Proceed")
+                        Text(
+                            text = if (language == Language.BENGALI) "ওটিপি যাচাই করে এগিয়ে যান" else "Verify OTP & Proceed",
+                            fontWeight = FontWeight.Bold
+                        )
                     }
                 }
             } else if (currentTier == 3) {
@@ -568,7 +580,11 @@ fun Admin3TierSecurityDialog(
                         }
                     },
                     enabled = password.isNotBlank() && (!hasExistingAdminPassword.not() || confirmPassword.isNotBlank()) && !isSubmittingPassword,
-                    colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Color(0xFF059669),
+                        contentColor = Color.White
+                    ),
+                    border = BorderStroke(1.dp, Color(0xFF34D399)),
                     modifier = Modifier.testTag("admin_3tier_confirm_password_btn")
                 ) {
                     if (isSubmittingPassword) {
@@ -581,7 +597,8 @@ fun Admin3TierSecurityDialog(
                                 if (language == Language.BENGALI) "পাসওয়ার্ড সেভ ও অ্যাডমিন আনলক" else "Save Password & Unlock Admin"
                             } else {
                                 if (language == Language.BENGALI) "লগইন সম্পন্ন ও অ্যাডমিন আনলক" else "Complete Login & Unlock Admin"
-                            }
+                            },
+                            fontWeight = FontWeight.Bold
                         )
                     }
                 }

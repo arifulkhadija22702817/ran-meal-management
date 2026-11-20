@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import android.widget.Toast
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -276,9 +277,10 @@ fun ReportsScreen(
                                 .height(48.dp),
                             shape = RoundedCornerShape(12.dp),
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = MaterialTheme.colorScheme.primary,
-                                contentColor = MaterialTheme.colorScheme.onPrimary
-                            )
+                                containerColor = Color(0xFF059669),
+                                contentColor = Color.White
+                            ),
+                            border = BorderStroke(1.dp, Color(0xFF34D399))
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Icon(Icons.Default.Send, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -587,9 +589,16 @@ fun ReportsScreen(
                             Toast.LENGTH_SHORT
                         ).show()
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary)
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Color(0xFF059669),
+                        contentColor = Color.White
+                    ),
+                    border = BorderStroke(1.dp, Color(0xFF34D399))
                 ) {
-                    Text(if (language == Language.ENGLISH) "Save" else "সংরক্ষণ করুন")
+                    Text(
+                        text = if (language == Language.ENGLISH) "Save" else "সংরক্ষণ করুন",
+                        fontWeight = FontWeight.Bold
+                    )
                 }
             },
             dismissButton = {

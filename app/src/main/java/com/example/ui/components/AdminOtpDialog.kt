@@ -1,6 +1,7 @@
 package com.example.ui.components
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -318,7 +319,11 @@ fun AdminOtpDialog(
                     }
                 },
                 enabled = enteredOtp.length == 6 && !isVerifying,
-                colors = ButtonDefaults.buttonColors(containerColor = AmberSecondary),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = Color(0xFFD97706),
+                    contentColor = Color.White
+                ),
+                border = BorderStroke(1.dp, Color(0xFFFBBF24)),
                 shape = RoundedCornerShape(10.dp),
                 modifier = Modifier.testTag("verify_otp_confirm_btn")
             ) {

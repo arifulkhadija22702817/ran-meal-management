@@ -429,11 +429,14 @@ fun DashboardScreen(
                     onClick = onNavigateToMealSheet,
                     modifier = Modifier.weight(1f).height(48.dp),
                     shape = RoundedCornerShape(12.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Color(0xFF059669),
+                        contentColor = Color.White
+                    ),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF34D399))
                 ) {
                     Text(
                         text = if (language == Language.ENGLISH) "Record Today's Meal" else "আজকের মিল তুলুন",
-                        color = MaterialTheme.colorScheme.onPrimaryContainer,
                         fontWeight = FontWeight.Bold,
                         fontSize = 13.sp
                     )
@@ -452,13 +455,17 @@ fun DashboardScreen(
                         .height(48.dp)
                         .testTag(if (isAdmin) "open_reports_button" else "open_member_pdf_button"),
                     shape = RoundedCornerShape(12.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Color(0xFF2563EB),
+                        contentColor = Color.White
+                    ),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF60A5FA))
                 ) {
                     if (!isAdmin) {
                         Icon(
                             imageVector = Icons.Default.PictureAsPdf,
                             contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                            tint = Color.White,
                             modifier = Modifier.size(18.dp)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
@@ -469,7 +476,6 @@ fun DashboardScreen(
                         } else {
                             if (language == Language.ENGLISH) "My Full PDF" else "আমার হিসাব (PDF)"
                         },
-                        color = MaterialTheme.colorScheme.onSecondaryContainer,
                         fontWeight = FontWeight.Bold,
                         fontSize = 13.sp
                     )
@@ -702,9 +708,16 @@ fun DashboardScreen(
                         resetBackupLabelInput = "Auto-Backup before Reset (${SimpleDateFormat("dd MMM, hh:mm a", Locale.US).format(Date())})"
                         showResetStep2Dialog = true
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = DangerCrimson)
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = DangerCrimson,
+                        contentColor = Color.White
+                    ),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFFCA5A5))
                 ) {
-                    Text(if (language == Language.ENGLISH) "Proceed to Step 2 (Password)" else "পরবর্তী ধাপ (পাসওয়ার্ড দিন)")
+                    Text(
+                        text = if (language == Language.ENGLISH) "Proceed to Step 2 (Password)" else "পরবর্তী ধাপ (পাসওয়ার্ড দিন)",
+                        fontWeight = FontWeight.Bold
+                    )
                 }
             },
             dismissButton = {
@@ -774,9 +787,16 @@ fun DashboardScreen(
                         }
                     },
                     enabled = resetAdminPasswordInput.isNotBlank() && !isResettingInProgress,
-                    colors = ButtonDefaults.buttonColors(containerColor = DangerCrimson)
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = DangerCrimson,
+                        contentColor = Color.White
+                    ),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFFCA5A5))
                 ) {
-                    Text(if (language == Language.ENGLISH) "Confirm Reset & Backup" else "নিশ্চিত রিসেট ও ব্যাকআপ")
+                    Text(
+                        text = if (language == Language.ENGLISH) "Confirm Reset & Backup" else "নিশ্চিত রিসেট ও ব্যাকআপ",
+                        fontWeight = FontWeight.Bold
+                    )
                 }
             },
             dismissButton = {
@@ -826,11 +846,21 @@ fun DashboardScreen(
                             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
                         )
                         Spacer(modifier = Modifier.height(10.dp))
-                        Button(onClick = {
-                            manualBackupLabelInput = "Manual Backup (${SimpleDateFormat("dd MMM, hh:mm a", Locale.US).format(Date())})"
-                            showCreateManualBackupDialog = true
-                        }) {
-                            Text(if (language == Language.ENGLISH) "Create New Backup Now" else "নতুন ব্যাকআপ তৈরি করুন")
+                        Button(
+                            onClick = {
+                                manualBackupLabelInput = "Manual Backup (${SimpleDateFormat("dd MMM, hh:mm a", Locale.US).format(Date())})"
+                                showCreateManualBackupDialog = true
+                            },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = Color(0xFF059669),
+                                contentColor = Color.White
+                            ),
+                            border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF34D399))
+                        ) {
+                            Text(
+                                text = if (language == Language.ENGLISH) "Create New Backup Now" else "নতুন ব্যাকআপ তৈরি করুন",
+                                fontWeight = FontWeight.Bold
+                            )
                         }
                     }
                 } else {
@@ -858,7 +888,11 @@ fun DashboardScreen(
                                         )
                                         Button(
                                             onClick = { backupToRestore = backup },
-                                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
+                                            colors = ButtonDefaults.buttonColors(
+                                                containerColor = Color(0xFF059669),
+                                                contentColor = Color.White
+                                            ),
+                                            border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF34D399)),
                                             shape = RoundedCornerShape(8.dp),
                                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
                                         ) {
@@ -928,9 +962,17 @@ fun DashboardScreen(
                         backupToRestore = null
                         showBackupsListDialog = false
                         onRestoreBackup?.invoke(backupId) { _, _ -> }
-                    }
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Color(0xFF059669),
+                        contentColor = Color.White
+                    ),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF34D399))
                 ) {
-                    Text(if (language == Language.ENGLISH) "Confirm Restore" else "হ্যাঁ, রিস্টোর করুন")
+                    Text(
+                        text = if (language == Language.ENGLISH) "Confirm Restore" else "হ্যাঁ, রিস্টোর করুন",
+                        fontWeight = FontWeight.Bold
+                    )
                 }
             },
             dismissButton = {
@@ -975,9 +1017,17 @@ fun DashboardScreen(
                         val label = manualBackupLabelInput
                         showCreateManualBackupDialog = false
                         onCreateBackup?.invoke(label) { _, _ -> }
-                    }
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Color(0xFF059669),
+                        contentColor = Color.White
+                    ),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF34D399))
                 ) {
-                    Text(if (language == Language.ENGLISH) "Save Backup" else "ব্যাকআপ সেভ করুন")
+                    Text(
+                        text = if (language == Language.ENGLISH) "Save Backup" else "ব্যাকআপ সেভ করুন",
+                        fontWeight = FontWeight.Bold
+                    )
                 }
             },
             dismissButton = {

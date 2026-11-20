@@ -343,9 +343,15 @@ fun BulkWhatsAppDispatchDialog(
         confirmButton = {
             Button(
                 onClick = onDismiss,
-                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = Color(0xFF059669),
+                    contentColor = Color.White
+                )
             ) {
-                Text(if (language == Language.BENGALI) "শেষ করুন" else "Done")
+                Text(
+                    text = if (language == Language.BENGALI) "শেষ করুন" else "Done",
+                    fontWeight = FontWeight.Bold
+                )
             }
         }
     )

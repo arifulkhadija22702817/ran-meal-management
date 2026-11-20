@@ -32,7 +32,6 @@ import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.ContentCopy
-import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.NotificationsActive
@@ -117,12 +116,12 @@ fun MealSheetScreen(
     onUpdateMeal: (date: String, memberId: String, mealType: String, count: Double) -> Unit,
     onToggleFullDayMeal: (date: String, memberId: String, turnOn: Boolean) -> Unit,
     onSaveMember: (Member) -> Unit,
-    onDeleteMember: (memberId: String, memberName: String) -> Unit,
+    onDeleteMember: (memberId: String, memberName: String) -> Unit = { _, _ -> },
+    copiedMealDates: Set<String> = emptySet(),
     onCopyPreviousDayMeals: (date: String) -> Unit = {}
 ) {
     var showMemberDialog by remember { mutableStateOf(false) }
     var editingMember by remember { mutableStateOf<Member?>(null) }
-    var memberToDelete by remember { mutableStateOf<Member?>(null) }
     var show45DatesPicker by remember { mutableStateOf(false) }
 
     // Unauthorized alert when a non-admin clicks on any meal or attendance button
@@ -271,51 +270,94 @@ fun MealSheetScreen(
                 }
             }
 
-            // 2. 1-Click Copy Previous Day Meals Card (For Manager, only if previous day is within active meal start date)
+            // 2. 1-Click Copy Previous Day ON Meals Card (Disables once pressed for selectedDate, auto-re-enables on next day)
             if (isAdmin && !isMealSheetLocked && canGoPrev) {
                 item {
+                    val prevDateWithDay = formatDateWithDay(prevDateStr, language)
+                    val targetDateWithDay = formatDateWithDay(selectedDate, language)
+                    val isAlreadyCopiedForDate = copiedMealDates.contains(selectedDate) ||
+                        currentDailyMeal?.notes == "Manual-copied from $prevDateStr"
+
                     Card(
                         shape = RoundedCornerShape(14.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)),
-                        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.3f)),
+                        colors = CardDefaults.cardColors(
+                            containerColor = if (isAlreadyCopiedForDate)
+                                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+                            else
+                                VividGreenActive.copy(alpha = 0.13f)
+                        ),
+                        border = BorderStroke(
+                            1.2.dp,
+                            if (isAlreadyCopiedForDate) Color(0xFF64748B).copy(alpha = 0.45f)
+                            else VividGreenBorder.copy(alpha = 0.7f)
+                        ),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Row(
+                        Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 14.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
                                 Icon(
-                                    imageVector = Icons.Default.ContentCopy,
+                                    imageVector = if (isAlreadyCopiedForDate) Icons.Default.Check else Icons.Default.ContentCopy,
                                     contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
+                                    tint = if (isAlreadyCopiedForDate) VividGreenActive else EmeraldPrimary,
                                     modifier = Modifier.size(20.dp)
                                 )
                                 Spacer(modifier = Modifier.width(10.dp))
                                 Text(
-                                    text = if (language == Language.BENGALI)
-                                        "পূর্বের দিনের ($prevDateStr) মিল কপি করুন"
-                                    else
-                                        "Copy meals from $prevDateStr",
+                                    text = if (isAlreadyCopiedForDate) {
+                                        if (language == Language.BENGALI)
+                                            "পূর্বের দিনের ($prevDateWithDay) অন মিলগুলো আগামী দিনে ($targetDateWithDay) অন করা হয়েছে"
+                                        else
+                                            "ON meals from ($prevDateWithDay) have been turned ON for ($targetDateWithDay)"
+                                    } else {
+                                        if (language == Language.BENGALI)
+                                            "পূর্বের দিনের ($prevDateWithDay) অন মিলগুলো আগামী দিনে ($targetDateWithDay) অন করুন"
+                                        else
+                                            "Turn ON previous day ($prevDateWithDay) active meals for ($targetDateWithDay)"
+                                    },
                                     style = MaterialTheme.typography.bodySmall,
                                     fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                                    color = MaterialTheme.colorScheme.onSurface
                                 )
                             }
-                            Spacer(modifier = Modifier.width(8.dp))
                             Button(
-                                onClick = { onCopyPreviousDayMeals(selectedDate) },
+                                onClick = {
+                                    if (!isAlreadyCopiedForDate) {
+                                        onCopyPreviousDayMeals(selectedDate)
+                                    }
+                                },
+                                enabled = !isAlreadyCopiedForDate,
                                 shape = RoundedCornerShape(10.dp),
-                                colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary),
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                                modifier = Modifier.height(38.dp)
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = VividGreenActive,
+                                    contentColor = Color.White,
+                                    disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant,
+                                    disabledContentColor = Color(0xFF94A3B8)
+                                ),
+                                border = if (!isAlreadyCopiedForDate)
+                                    BorderStroke(1.dp, Color(0xFF34D399))
+                                else
+                                    BorderStroke(1.dp, Color(0xFF64748B).copy(alpha = 0.35f)),
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(42.dp)
+                                    .testTag("copy_prev_day_meals_btn")
                             ) {
                                 Text(
-                                    text = if (language == Language.BENGALI) "১ ক্লিকে কপি" else "1-Click Copy",
-                                    fontSize = 12.sp,
+                                    text = if (isAlreadyCopiedForDate) {
+                                        if (language == Language.BENGALI) "অন করা হয়েছে ✓" else "Turned ON ✓"
+                                    } else {
+                                        if (language == Language.BENGALI) "১ ক্লিকে কপি / অন করুন" else "1-Click Copy / Turn ON"
+                                    },
+                                    fontSize = 12.5.sp,
                                     fontWeight = FontWeight.Bold
                                 )
                             }
@@ -889,48 +931,28 @@ fun MealSheetScreen(
                                 }
                             }
 
-                            // Admin Edit / Delete (Manager Only)
+                            // Admin Edit Only (Member Delete moved strictly to Admin Panel)
                             if (isAdmin) {
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    Surface(
-                                        onClick = {
-                                            editingMember = member
-                                            showMemberDialog = true
-                                        },
-                                        shape = CircleShape,
-                                        color = Color(0xFF2563EB).copy(alpha = 0.16f),
-                                        border = BorderStroke(1.dp, Color(0xFF3B82F6).copy(alpha = 0.6f)),
-                                        modifier = Modifier
-                                            .size(34.dp)
-                                            .testTag("edit_member_btn_${member.id}")
-                                    ) {
-                                        Box(contentAlignment = Alignment.Center) {
-                                            Icon(
-                                                imageVector = Icons.Default.Edit,
-                                                contentDescription = "Edit Member",
-                                                modifier = Modifier.size(17.dp),
-                                                tint = if (isSystemInDarkTheme()) Color(0xFF60A5FA) else Color(0xFF1D4ED8)
-                                            )
-                                        }
-                                    }
-                                    Surface(
-                                        onClick = { memberToDelete = member },
-                                        shape = CircleShape,
-                                        color = Color(0xFFDC2626).copy(alpha = 0.16f),
-                                        border = BorderStroke(1.dp, Color(0xFFEF4444).copy(alpha = 0.6f)),
-                                        modifier = Modifier
-                                            .size(34.dp)
-                                            .testTag("delete_member_btn_${member.id}")
-                                    ) {
-                                        Box(contentAlignment = Alignment.Center) {
-                                            Icon(
-                                                imageVector = Icons.Default.Delete,
-                                                contentDescription = "Delete Member",
-                                                modifier = Modifier.size(17.dp),
-                                                tint = if (isSystemInDarkTheme()) Color(0xFFF87171) else Color(0xFFDC2626)
-                                            )
-                                        }
+                                Surface(
+                                    onClick = {
+                                        editingMember = member
+                                        showMemberDialog = true
+                                    },
+                                    shape = CircleShape,
+                                    color = Color(0xFF2563EB).copy(alpha = 0.16f),
+                                    border = BorderStroke(1.dp, Color(0xFF3B82F6).copy(alpha = 0.6f)),
+                                    modifier = Modifier
+                                        .size(34.dp)
+                                        .testTag("edit_member_btn_${member.id}")
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = Icons.Default.Edit,
+                                            contentDescription = "Edit Member",
+                                            modifier = Modifier.size(17.dp),
+                                            tint = if (isSystemInDarkTheme()) Color(0xFF60A5FA) else Color(0xFF1D4ED8)
+                                        )
                                     }
                                 }
                             }
@@ -1025,9 +1047,16 @@ fun MealSheetScreen(
             confirmButton = {
                 Button(
                     onClick = { showLockedDialog = false },
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFDC2626))
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Color(0xFFDC2626),
+                        contentColor = Color.White
+                    ),
+                    border = BorderStroke(1.dp, Color(0xFFFCA5A5))
                 ) {
-                    Text(if (language == Language.BENGALI) "বুঝেছি (OK)" else "OK")
+                    Text(
+                        text = if (language == Language.BENGALI) "বুঝেছি (OK)" else "OK",
+                        fontWeight = FontWeight.Bold
+                    )
                 }
             }
         )
@@ -1063,9 +1092,16 @@ fun MealSheetScreen(
             confirmButton = {
                 Button(
                     onClick = { showUnauthorizedDialog = false },
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Color(0xFF059669),
+                        contentColor = Color.White
+                    ),
+                    border = BorderStroke(1.dp, Color(0xFF34D399))
                 ) {
-                    Text(if (language == Language.BENGALI) "বুঝেছি (OK)" else "OK")
+                    Text(
+                        text = if (language == Language.BENGALI) "বুঝেছি (OK)" else "OK",
+                        fontWeight = FontWeight.Bold
+                    )
                 }
             }
         )
@@ -1136,37 +1172,6 @@ fun MealSheetScreen(
         )
     }
 
-    // Confirm Delete Dialog
-    if (memberToDelete != null) {
-        AlertDialog(
-            onDismissRequest = { memberToDelete = null },
-            title = { Text(if (language == Language.BENGALI) "সদস্য মুছে ফেলুন" else "Delete Member") },
-            text = {
-                Text(
-                    if (language == Language.BENGALI)
-                        "আপনি কি নিশ্চিত যে '${memberToDelete!!.name}' কে মেস থেকে মুছে ফেলতে চান?"
-                    else
-                        "Are you sure you want to remove '${memberToDelete!!.name}' from the mess?"
-                )
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        onDeleteMember(memberToDelete!!.id, memberToDelete!!.name)
-                        memberToDelete = null
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
-                ) {
-                    Text(if (language == Language.BENGALI) "মুছুন (Delete)" else "Delete")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { memberToDelete = null }) {
-                    Text(if (language == Language.BENGALI) "বাতিল (Cancel)" else "Cancel")
-                }
-            }
-        )
-    }
 }
 
 /**
@@ -1531,9 +1536,16 @@ fun MemberEditDialog(
                         onConfirm(updated)
                     }
                 },
-                colors = ButtonDefaults.buttonColors(containerColor = VividGreenActive)
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = VividGreenActive,
+                    contentColor = Color.White
+                ),
+                border = BorderStroke(1.dp, Color(0xFF34D399))
             ) {
-                Text(if (language == Language.BENGALI) "সংরক্ষণ করুন (Save)" else "Save")
+                Text(
+                    text = if (language == Language.BENGALI) "সংরক্ষণ করুন (Save)" else "Save",
+                    fontWeight = FontWeight.Bold
+                )
             }
         },
         dismissButton = {
@@ -1561,6 +1573,31 @@ fun formatReadableDate(dateStr: String): String {
         val parser = SimpleDateFormat("yyyy-MM-dd", Locale.US)
         val formatter = SimpleDateFormat("EEEE, MMM d", Locale.US)
         formatter.format(parser.parse(dateStr) ?: Date())
+    } catch (e: Exception) {
+        dateStr
+    }
+}
+
+fun formatDateWithDay(dateStr: String, language: Language): String {
+    return try {
+        val parser = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+        val date = parser.parse(dateStr) ?: return dateStr
+        val cal = Calendar.getInstance().apply { time = date }
+        val dayName = if (language == Language.BENGALI) {
+            when (cal.get(Calendar.DAY_OF_WEEK)) {
+                Calendar.SUNDAY -> "রবিবার"
+                Calendar.MONDAY -> "সোমবার"
+                Calendar.TUESDAY -> "মঙ্গলবার"
+                Calendar.WEDNESDAY -> "বুধবার"
+                Calendar.THURSDAY -> "বৃহস্পতিবার"
+                Calendar.FRIDAY -> "শুক্রবার"
+                Calendar.SATURDAY -> "শনিবার"
+                else -> ""
+            }
+        } else {
+            SimpleDateFormat("EEEE", Locale.US).format(date)
+        }
+        if (dayName.isNotBlank()) "$dateStr ($dayName)" else dateStr
     } catch (e: Exception) {
         dateStr
     }

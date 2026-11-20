@@ -23,13 +23,20 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Email
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.Warning
 import com.example.ui.components.AdminManualMealRateCard
 import com.example.ui.components.AdminPrivateLoansCard
 import com.example.ui.components.ChangeAdminPasswordDialog
@@ -95,11 +102,25 @@ fun AdminAuditScreen(
     onSaveMealRates: (fullRate: Double, partialRate: Double, onDone: (Boolean, String) -> Unit) -> Unit = { _, _, _ -> },
     onSaveLoan: (LoanRecord, onDone: (Boolean, String) -> Unit) -> Unit = { _, _ -> },
     onRecordLoanRepayment: (LoanRecord, Double, onDone: (Boolean, String) -> Unit) -> Unit = { _, _, _ -> },
-    onDeleteLoan: (String, onDone: (Boolean, String) -> Unit) -> Unit = { _, _ -> }
+    onDeleteLoan: (String, onDone: (Boolean, String) -> Unit) -> Unit = { _, _ -> },
+    onDeleteMember: (memberId: String, memberName: String) -> Unit = { _, _ -> }
 ) {
     val isFixedDaily = (mess?.calculationMode ?: CALCULATION_MODE_FIXED_DAILY) == CALCULATION_MODE_FIXED_DAILY
     var showTransferDialog by remember { mutableStateOf(false) }
     var showChangePasswordDialog by remember { mutableStateOf(false) }
+    var showMemberDeleteList by remember { mutableStateOf(true) }
+    var memberSearchQuery by remember { mutableStateOf("") }
+    var memberToDelete by remember { mutableStateOf<Member?>(null) }
+
+    val filteredMembersForDelete = remember(members, memberSearchQuery) {
+        val q = memberSearchQuery.trim()
+        if (q.isBlank()) members
+        else members.filter {
+            it.name.contains(q, ignoreCase = true) ||
+                it.roomNumber.contains(q, ignoreCase = true) ||
+                it.phone.contains(q, ignoreCase = true)
+        }
+    }
 
     LazyColumn(
         modifier = Modifier
@@ -165,9 +186,14 @@ fun AdminAuditScreen(
                                 onClick = { showChangePasswordDialog = true },
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(46.dp),
+                                    .height(48.dp)
+                                    .testTag("change_admin_password_btn"),
                                 shape = RoundedCornerShape(10.dp),
-                                colors = ButtonDefaults.buttonColors(containerColor = AmberSecondary)
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = Color(0xFFD97706),
+                                    contentColor = Color.White
+                                ),
+                                border = BorderStroke(1.dp, Color(0xFFFBBF24))
                             ) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Icon(Icons.Default.Key, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -183,9 +209,14 @@ fun AdminAuditScreen(
                                 onClick = { showTransferDialog = true },
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(46.dp),
+                                    .height(48.dp)
+                                    .testTag("transfer_admin_btn"),
                                 shape = RoundedCornerShape(10.dp),
-                                colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary)
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = Color(0xFF059669),
+                                    contentColor = Color.White
+                                ),
+                                border = BorderStroke(1.dp, Color(0xFF34D399))
                             ) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Icon(Icons.Default.SwapHoriz, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -424,6 +455,226 @@ fun AdminAuditScreen(
                     onDeleteLoan = onDeleteLoan
                 )
             }
+
+            // Strictly Admin-Only Member Removal Section (moved out of Daily Meals tab)
+            item {
+                val dangerCrimson = Color(0xFFDC2626)
+                Card(
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    border = BorderStroke(1.5.dp, dangerCrimson.copy(alpha = 0.55f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("admin_member_delete_card")
+                ) {
+                    Column(modifier = Modifier.padding(16.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(38.dp)
+                                        .clip(CircleShape)
+                                        .background(dangerCrimson.copy(alpha = 0.16f)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Group,
+                                        contentDescription = null,
+                                        tint = dangerCrimson,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Column {
+                                    Text(
+                                        text = if (language == Language.BENGALI)
+                                            "সদস্য ডিলিট ও তালিকা (শুধু অ্যাডমিন)"
+                                        else
+                                            "Member Removal & List (Admin Only)",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Text(
+                                        text = if (language == Language.BENGALI)
+                                            "মোট ${members.size} জন সদস্য • এখান থেকে সদস্য মুছে ফেলা যাবে"
+                                        else
+                                            "${members.size} total members • Remove members safely here",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+
+                            Button(
+                                onClick = { showMemberDeleteList = !showMemberDeleteList },
+                                shape = RoundedCornerShape(10.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = if (showMemberDeleteList) Color(0xFF475569) else dangerCrimson,
+                                    contentColor = Color.White
+                                ),
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (showMemberDeleteList) Color(0xFF94A3B8) else Color(0xFFFCA5A5)
+                                ),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                modifier = Modifier
+                                    .height(40.dp)
+                                    .testTag("toggle_admin_member_delete_list_btn")
+                            ) {
+                                Icon(
+                                    imageVector = if (showMemberDeleteList) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(
+                                    text = if (showMemberDeleteList) {
+                                        if (language == Language.BENGALI) "লুকান" else "Hide"
+                                    } else {
+                                        if (language == Language.BENGALI) "দেখুন (${members.size})" else "Show (${members.size})"
+                                    },
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+
+                        AnimatedVisibility(visible = showMemberDeleteList) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 12.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                if (members.size > 4) {
+                                    OutlinedTextField(
+                                        value = memberSearchQuery,
+                                        onValueChange = { memberSearchQuery = it },
+                                        placeholder = {
+                                            Text(
+                                                if (language == Language.BENGALI)
+                                                    "নাম, রুম বা ফোন দিয়ে খুঁজুন..."
+                                                else
+                                                    "Search by name, room or phone..."
+                                            )
+                                        },
+                                        leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                                        singleLine = true,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .testTag("admin_member_delete_search_input")
+                                    )
+                                }
+
+                                if (filteredMembersForDelete.isEmpty()) {
+                                    Text(
+                                        text = if (language == Language.BENGALI)
+                                            "কোনো সদস্য পাওয়া যায়নি।"
+                                        else
+                                            "No members found.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(vertical = 8.dp)
+                                    )
+                                } else {
+                                    filteredMembersForDelete.forEach { member ->
+                                        Surface(
+                                            shape = RoundedCornerShape(12.dp),
+                                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.SpaceBetween
+                                            ) {
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    modifier = Modifier.weight(1f)
+                                                ) {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .size(34.dp)
+                                                            .clip(CircleShape)
+                                                            .background(EmeraldPrimary.copy(alpha = 0.16f)),
+                                                        contentAlignment = Alignment.Center
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = Icons.Default.Person,
+                                                            contentDescription = null,
+                                                            tint = EmeraldPrimary,
+                                                            modifier = Modifier.size(18.dp)
+                                                        )
+                                                    }
+                                                    Spacer(modifier = Modifier.width(10.dp))
+                                                    Column {
+                                                        Text(
+                                                            text = member.name,
+                                                            style = MaterialTheme.typography.titleSmall,
+                                                            fontWeight = FontWeight.Bold
+                                                        )
+                                                        val subtitle = buildList {
+                                                            if (member.roomNumber.isNotBlank()) {
+                                                                add(if (language == Language.BENGALI) "রুম: ${member.roomNumber}" else "Room: ${member.roomNumber}")
+                                                            }
+                                                            if (member.phone.isNotBlank()) {
+                                                                add(member.phone)
+                                                            }
+                                                        }.joinToString(" • ")
+                                                        if (subtitle.isNotBlank()) {
+                                                            Text(
+                                                                text = subtitle,
+                                                                style = MaterialTheme.typography.labelSmall,
+                                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                            )
+                                                        }
+                                                    }
+                                                }
+
+                                                Button(
+                                                    onClick = { memberToDelete = member },
+                                                    shape = RoundedCornerShape(10.dp),
+                                                    colors = ButtonDefaults.buttonColors(
+                                                        containerColor = dangerCrimson,
+                                                        contentColor = Color.White
+                                                    ),
+                                                    border = BorderStroke(1.dp, Color(0xFFFCA5A5)),
+                                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                                    modifier = Modifier
+                                                        .height(40.dp)
+                                                        .testTag("admin_delete_member_btn_${member.id}")
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Default.Delete,
+                                                        contentDescription = if (language == Language.BENGALI) "${member.name} ডিলিট" else "Delete ${member.name}",
+                                                        modifier = Modifier.size(16.dp)
+                                                    )
+                                                    Spacer(modifier = Modifier.width(4.dp))
+                                                    Text(
+                                                        text = if (language == Language.BENGALI) "ডিলিট" else "Delete",
+                                                        fontSize = 12.sp,
+                                                        fontWeight = FontWeight.Bold
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
 
         // Section Title: Admin Handover History (মাসিক ম্যানেজার পরিবর্তনের ইতিহাস)
@@ -640,6 +891,63 @@ fun AdminAuditScreen(
             }
         )
     }
+
+    // Admin Confirm Member Delete Dialog
+    memberToDelete?.let { target ->
+        AlertDialog(
+            onDismissRequest = { memberToDelete = null },
+            icon = {
+                Icon(
+                    imageVector = Icons.Default.Warning,
+                    contentDescription = null,
+                    tint = Color(0xFFDC2626),
+                    modifier = Modifier.size(34.dp)
+                )
+            },
+            title = {
+                Text(
+                    text = if (language == Language.BENGALI)
+                        "সদস্য ডিলিট নিশ্চিতকরণ"
+                    else
+                        "Confirm Member Deletion",
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Text(
+                    text = if (language == Language.BENGALI)
+                        "আপনি কি নিশ্চিতভাবে '${target.name}'-কে মেস তালিকা থেকে ডিলিট করতে চান? এই কাজটি ক্লাউডে অডিট লগে সংরক্ষিত হবে।"
+                    else
+                        "Are you sure you want to permanently remove '${target.name}' from the mess member list?",
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onDeleteMember(target.id, target.name)
+                        memberToDelete = null
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Color(0xFFDC2626),
+                        contentColor = Color.White
+                    ),
+                    border = BorderStroke(1.dp, Color(0xFFFCA5A5)),
+                    modifier = Modifier.testTag("admin_confirm_delete_member_btn")
+                ) {
+                    Text(
+                        text = if (language == Language.BENGALI) "হ্যাঁ, ডিলিট করুন" else "Yes, Delete",
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { memberToDelete = null }) {
+                    Text(if (language == Language.BENGALI) "বাতিল" else "Cancel")
+                }
+            }
+        )
+    }
 }
 
 @Composable
@@ -771,12 +1079,19 @@ fun MonthlyTransferAdminDialog(
                     }
                 },
                 enabled = !isSubmitting,
-                colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary)
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = Color(0xFF059669),
+                    contentColor = Color.White
+                ),
+                border = BorderStroke(1.dp, Color(0xFF34D399))
             ) {
                 if (isSubmitting) {
                     CircularProgressIndicator(color = Color.White, modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
                 } else {
-                    Text(if (language == Language.ENGLISH) "Confirm Handover" else "হস্তান্তর নিশ্চিত করুন")
+                    Text(
+                        text = if (language == Language.ENGLISH) "Confirm Handover" else "হস্তান্তর নিশ্চিত করুন",
+                        fontWeight = FontWeight.Bold
+                    )
                 }
             }
         },

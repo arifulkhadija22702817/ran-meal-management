@@ -290,7 +290,11 @@ fun AdminDirectLoginDialog(
                     )
                 },
                 enabled = emailInput.isNotBlank() && passwordInput.isNotBlank() && !isVerifying,
-                colors = ButtonDefaults.buttonColors(containerColor = AmberSecondary),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = Color(0xFFD97706),
+                    contentColor = Color.White
+                ),
+                border = BorderStroke(1.dp, Color(0xFFFBBF24)),
                 modifier = Modifier.testTag("admin_direct_login_btn")
             ) {
                 if (isVerifying) {
@@ -298,7 +302,10 @@ fun AdminDirectLoginDialog(
                 } else {
                     Icon(Icons.Default.Shield, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text(if (language == Language.BENGALI) "লগইন করুন" else "Unlock Admin")
+                    Text(
+                        text = if (language == Language.BENGALI) "লগইন করুন" else "Unlock Admin",
+                        fontWeight = FontWeight.Bold
+                    )
                 }
             }
         },
@@ -481,7 +488,11 @@ fun AdminPasswordVerificationDialog(
                     )
                 },
                 enabled = password.isNotBlank() && !isVerifying,
-                colors = ButtonDefaults.buttonColors(containerColor = AmberSecondary),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = Color(0xFFD97706),
+                    contentColor = Color.White
+                ),
+                border = BorderStroke(1.dp, Color(0xFFFBBF24)),
                 modifier = Modifier.testTag("admin_password_confirm_btn")
             ) {
                 if (isVerifying) {
@@ -489,7 +500,10 @@ fun AdminPasswordVerificationDialog(
                 } else {
                     Icon(Icons.Default.Shield, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text(if (language == Language.BENGALI) "লগইন সম্পন্ন করুন" else "Unlock Admin")
+                    Text(
+                        text = if (language == Language.BENGALI) "লগইন সম্পন্ন করুন" else "Unlock Admin",
+                        fontWeight = FontWeight.Bold
+                    )
                 }
             }
         },
@@ -639,7 +653,11 @@ fun AdminPasswordRecoveryDialog(
                             }
                         },
                         enabled = !isSendingOtp && targetEmail.isNotBlank(),
-                        colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = Color(0xFF059669),
+                            contentColor = Color.White
+                        ),
+                        border = BorderStroke(1.dp, Color(0xFF34D399)),
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("send_admin_otp_btn")
@@ -762,9 +780,16 @@ fun AdminPasswordRecoveryDialog(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .testTag("verify_recovery_otp_btn"),
-                            colors = ButtonDefaults.buttonColors(containerColor = AmberSecondary)
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = Color(0xFFD97706),
+                                contentColor = Color.White
+                            ),
+                            border = BorderStroke(1.dp, Color(0xFFFBBF24))
                         ) {
-                            Text(if (language == Language.BENGALI) "কোড যাচাই করুন" else "Verify Code")
+                            Text(
+                                text = if (language == Language.BENGALI) "কোড যাচাই করুন" else "Verify Code",
+                                fontWeight = FontWeight.Bold
+                            )
                         }
                     }
                 } else {
@@ -857,12 +882,19 @@ fun AdminPasswordRecoveryDialog(
                         )
                     },
                     enabled = newPassword.isNotBlank() && confirmPassword.isNotBlank() && !isSubmitting,
-                    colors = ButtonDefaults.buttonColors(containerColor = AmberSecondary)
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Color(0xFFD97706),
+                        contentColor = Color.White
+                    ),
+                    border = BorderStroke(1.dp, Color(0xFFFBBF24))
                 ) {
                     if (isSubmitting) {
                         CircularProgressIndicator(modifier = Modifier.size(16.dp), color = Color.White, strokeWidth = 2.dp)
                     } else {
-                        Text(if (language == Language.BENGALI) "পাসওয়ার্ড আপডেট ও মেস আনলক" else "Update Password & Unlock")
+                        Text(
+                            text = if (language == Language.BENGALI) "পাসওয়ার্ড আপডেট ও মেস আনলক" else "Update Password & Unlock",
+                            fontWeight = FontWeight.Bold
+                        )
                     }
                 }
             }
@@ -1025,7 +1057,11 @@ fun InitialAdminClaimDialog(
                     )
                 },
                 enabled = password.isNotBlank() && confirmPassword.isNotBlank() && !isSubmitting,
-                colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = Color(0xFF059669),
+                    contentColor = Color.White
+                ),
+                border = BorderStroke(1.dp, Color(0xFF34D399)),
                 modifier = Modifier.testTag("initial_admin_submit_btn")
             ) {
                 if (isSubmitting) {
@@ -1033,7 +1069,10 @@ fun InitialAdminClaimDialog(
                 } else {
                     Icon(Icons.Default.Shield, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text(if (language == Language.BENGALI) "অ্যাডমিন নিশ্চিত করুন" else "Set as Admin")
+                    Text(
+                        text = if (language == Language.BENGALI) "অ্যাডমিন নিশ্চিত করুন" else "Set as Admin",
+                        fontWeight = FontWeight.Bold
+                    )
                 }
             }
         },
@@ -1161,12 +1200,19 @@ fun ChangeAdminPasswordDialog(
                     }
                 },
                 enabled = !isSubmitting,
-                colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary)
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = Color(0xFF059669),
+                    contentColor = Color.White
+                ),
+                border = BorderStroke(1.dp, Color(0xFF34D399))
             ) {
                 if (isSubmitting) {
                     CircularProgressIndicator(modifier = Modifier.size(16.dp), color = Color.White, strokeWidth = 2.dp)
                 } else {
-                    Text(if (language == Language.BENGALI) "সংরক্ষণ করুন" else "Save Password")
+                    Text(
+                        text = if (language == Language.BENGALI) "সংরক্ষণ করুন" else "Save Password",
+                        fontWeight = FontWeight.Bold
+                    )
                 }
             }
         },

@@ -394,7 +394,11 @@ fun MemberPdfStatementDialog(
                         }
                     },
                     enabled = !isGenerating,
-                    colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Color(0xFF059669),
+                        contentColor = Color.White
+                    ),
+                    border = BorderStroke(1.dp, Color(0xFF34D399)),
                     modifier = Modifier
                         .height(48.dp)
                         .testTag("confirm_download_member_pdf_btn")

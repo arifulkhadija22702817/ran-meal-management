@@ -1,6 +1,8 @@
 package com.example.ui.screens
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -33,6 +35,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -229,16 +232,21 @@ fun RiceStockScreen(
 
                         if (isAdmin) {
                             Spacer(modifier = Modifier.width(6.dp))
-                            IconButton(
+                            Surface(
                                 onClick = { memberToEditDeposit = member },
-                                modifier = Modifier.size(32.dp)
+                                shape = CircleShape,
+                                color = Color(0xFF2563EB).copy(alpha = 0.18f),
+                                border = BorderStroke(1.dp, Color(0xFF3B82F6).copy(alpha = 0.7f)),
+                                modifier = Modifier.size(36.dp)
                             ) {
-                                Icon(
-                                    imageVector = Icons.Default.Edit,
-                                    contentDescription = "Edit Pot Deposit",
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(18.dp)
-                                )
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Default.Edit,
+                                        contentDescription = "Edit Pot Deposit",
+                                        tint = if (isSystemInDarkTheme()) Color(0xFF60A5FA) else Color(0xFF1D4ED8),
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
                             }
                         }
                     }
@@ -285,9 +293,16 @@ fun RiceStockScreen(
                         onUpdateMemberDeposit(memberToEditDeposit!!.copy(potDeposits = pots))
                         memberToEditDeposit = null
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary)
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Color(0xFF059669),
+                        contentColor = Color.White
+                    ),
+                    border = BorderStroke(1.dp, Color(0xFF34D399))
                 ) {
-                    Text(if (language == Language.ENGLISH) "Save Deposit" else "জমা আপডেট করুন")
+                    Text(
+                        text = if (language == Language.ENGLISH) "Save Deposit" else "জমা আপডেট করুন",
+                        fontWeight = FontWeight.Bold
+                    )
                 }
             },
             dismissButton = {

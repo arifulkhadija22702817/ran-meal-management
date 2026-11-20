@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -295,9 +296,16 @@ fun UtilitiesScreen(
                         onDeleteUtility(utilityToDelete!!.id, utilityToDelete!!.title)
                         utilityToDelete = null
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Color(0xFFDC2626),
+                        contentColor = Color.White
+                    ),
+                    border = BorderStroke(1.dp, Color(0xFFFCA5A5))
                 ) {
-                    Text(if (language == Language.ENGLISH) "Delete" else "মুছুন")
+                    Text(
+                        text = if (language == Language.ENGLISH) "Delete" else "মুছুন",
+                        fontWeight = FontWeight.Bold
+                    )
                 }
             },
             dismissButton = {
@@ -389,9 +397,16 @@ fun AddUtilityDialog(
                         )
                     }
                 },
-                colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary)
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = Color(0xFF059669),
+                    contentColor = Color.White
+                ),
+                border = BorderStroke(1.dp, Color(0xFF34D399))
             ) {
-                Text(if (language == Language.ENGLISH) "Save Bill" else "যুক্ত করুন")
+                Text(
+                    text = if (language == Language.ENGLISH) "Save Bill" else "যুক্ত করুন",
+                    fontWeight = FontWeight.Bold
+                )
             }
         },
         dismissButton = {

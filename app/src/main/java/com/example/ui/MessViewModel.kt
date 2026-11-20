@@ -64,6 +64,9 @@ class MessViewModel(
     )
     val selectedDate: StateFlow<String> = _selectedDate.asStateFlow()
 
+    private val _copiedMealDates = MutableStateFlow(repository.getCopiedMealDates())
+    val copiedMealDates: StateFlow<Set<String>> = _copiedMealDates.asStateFlow()
+
     // Default language is now Bengali (বাংলা)
     private val _currentLanguage = MutableStateFlow(Language.BENGALI)
     val currentLanguage: StateFlow<Language> = _currentLanguage.asStateFlow()
@@ -839,17 +842,19 @@ class MessViewModel(
             lunchCount = totalL,
             dinnerCount = totalD,
             memberMeals = copiedMemberMeals,
-            notes = "Auto-copied from $prevDate"
+            notes = if (silent) "Auto-copied from $prevDate" else "Manual-copied from $prevDate"
         )
 
         viewModelScope.launch {
             val result = repository.saveDailyMeal(newDailyMeal)
             result.onSuccess {
                 if (!silent) {
+                    repository.markMealDateCopied(targetDate)
+                    _copiedMealDates.value = repository.getCopiedMealDates()
                     _userMessage.value = if (_currentLanguage.value == Language.BENGALI)
-                        "পূর্ববর্তী দিন ($prevDate) থেকে আজকের মিল স্বয়ংক্রিয়ভাবে কপি করা হয়েছে! প্রয়োজন অনুযায়ী এডিট করতে পারেন।"
+                        "পূর্বের দিন ($prevDate) এর অন মিলগুলো $targetDate তারিখে অন করা হয়েছে!"
                     else
-                        "Meals copied from $prevDate! You can now adjust any meal."
+                        "ON meals from $prevDate have been turned ON for $targetDate!"
                 }
             }
         }
@@ -1450,6 +1455,8 @@ class MessViewModel(
             val result = repository.resetMessDataWithBackup(messId, label)
             _isOperationLoading.value = false
             result.onSuccess {
+                repository.clearCopiedMealDates()
+                _copiedMealDates.value = emptySet()
                 val successMsg = if (_currentLanguage.value == Language.BENGALI)
                     "সব ডাটা সফলভাবে রিসেট করা হয়েছে এবং ক্লাউড ব্যাকআপ সংরক্ষিত হয়েছে!"
                 else

@@ -272,7 +272,11 @@ fun AdminManualMealRateCard(
                         }
                     },
                     enabled = !isSaving,
-                    colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Color(0xFF059669),
+                        contentColor = Color.White
+                    ),
+                    border = BorderStroke(1.dp, Color(0xFF34D399)),
                     shape = RoundedCornerShape(10.dp),
                     modifier = Modifier
                         .weight(1f)
@@ -425,7 +429,11 @@ fun AdminPrivateLoansCard(
 
             Button(
                 onClick = { showCreateLoanDialog = true },
-                colors = ButtonDefaults.buttonColors(containerColor = LoanAccentPurple),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = Color(0xFF7C3AED),
+                    contentColor = Color.White
+                ),
+                border = BorderStroke(1.dp, Color(0xFFA78BFA)),
                 shape = RoundedCornerShape(10.dp),
                 modifier = Modifier
                     .fillMaxWidth()
@@ -571,9 +579,16 @@ fun AdminPrivateLoansCard(
                         loanToDelete = null
                         onDeleteLoan(id) { _, _ -> }
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = DueRed)
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Color(0xFFDC2626),
+                        contentColor = Color.White
+                    ),
+                    border = BorderStroke(1.dp, Color(0xFFFCA5A5))
                 ) {
-                    Text(if (language == Language.ENGLISH) "Delete" else "মুছে ফেলুন")
+                    Text(
+                        text = if (language == Language.ENGLISH) "Delete" else "মুছে ফেলুন",
+                        fontWeight = FontWeight.Bold
+                    )
                 }
             },
             dismissButton = {
@@ -730,10 +745,15 @@ private fun LoanItemCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 if (!isPaid) {
-                    OutlinedButton(
+                    Button(
                         onClick = onCollect,
-                        modifier = Modifier.height(48.dp),
-                        shape = RoundedCornerShape(8.dp)
+                        modifier = Modifier.height(42.dp),
+                        shape = RoundedCornerShape(8.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = Color(0xFF059669),
+                            contentColor = Color.White
+                        ),
+                        border = BorderStroke(1.dp, Color(0xFF34D399))
                     ) {
                         Icon(Icons.Default.Payments, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(6.dp))
@@ -944,13 +964,20 @@ private fun LoanEditorDialog(
                     }
                 },
                 enabled = !isSubmitting,
-                colors = ButtonDefaults.buttonColors(containerColor = LoanAccentPurple),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = Color(0xFF7C3AED),
+                    contentColor = Color.White
+                ),
+                border = BorderStroke(1.dp, Color(0xFFA78BFA)),
                 modifier = Modifier.testTag("confirm_save_loan_button")
             ) {
                 if (isSubmitting) {
                     CircularProgressIndicator(color = Color.White, modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
                 } else {
-                    Text(if (language == Language.ENGLISH) "Save Loan" else "সংরক্ষণ করুন")
+                    Text(
+                        text = if (language == Language.ENGLISH) "Save Loan" else "সংরক্ষণ করুন",
+                        fontWeight = FontWeight.Bold
+                    )
                 }
             }
         },
@@ -1044,12 +1071,19 @@ private fun LoanRepaymentDialog(
                     }
                 },
                 enabled = !isSubmitting,
-                colors = ButtonDefaults.buttonColors(containerColor = PositiveGreen)
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = Color(0xFF059669),
+                    contentColor = Color.White
+                ),
+                border = BorderStroke(1.dp, Color(0xFF34D399))
             ) {
                 if (isSubmitting) {
                     CircularProgressIndicator(color = Color.White, modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
                 } else {
-                    Text(if (language == Language.ENGLISH) "Confirm Repayment" else "জমা নিশ্চিত করুন")
+                    Text(
+                        text = if (language == Language.ENGLISH) "Confirm Repayment" else "জমা নিশ্চিত করুন",
+                        fontWeight = FontWeight.Bold
+                    )
                 }
             }
         },

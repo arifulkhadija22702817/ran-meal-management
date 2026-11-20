@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -309,11 +310,18 @@ fun EggStockScreen(
                                         recordToEdit = null
                                         showAddDialog = true
                                     },
-                                    colors = ButtonDefaults.buttonColors(containerColor = VividAmber)
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = Color(0xFFD97706),
+                                        contentColor = Color.White
+                                    ),
+                                    border = BorderStroke(1.dp, Color(0xFFFBBF24))
                                 ) {
                                     Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                                     Spacer(modifier = Modifier.width(6.dp))
-                                    Text(if (language == Language.BENGALI) "প্রথম এন্ট্রি দিন" else "Add First Entry")
+                                    Text(
+                                        text = if (language == Language.BENGALI) "প্রথম এন্ট্রি দিন" else "Add First Entry",
+                                        fontWeight = FontWeight.Bold
+                                    )
                                 }
                             }
                         }
@@ -533,9 +541,16 @@ fun EggStockScreen(
                         onDeleteEggRecord(toDel.id, "Date: ${toDel.date}")
                         recordToDelete = null
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Color(0xFFDC2626),
+                        contentColor = Color.White
+                    ),
+                    border = BorderStroke(1.dp, Color(0xFFFCA5A5))
                 ) {
-                    Text(if (language == Language.BENGALI) "মুছুন (Delete)" else "Delete")
+                    Text(
+                        text = if (language == Language.BENGALI) "মুছুন (Delete)" else "Delete",
+                        fontWeight = FontWeight.Bold
+                    )
                 }
             },
             dismissButton = {
@@ -573,9 +588,16 @@ fun EggStockScreen(
             confirmButton = {
                 Button(
                     onClick = { showLockedDialog = false },
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Color(0xFF059669),
+                        contentColor = Color.White
+                    ),
+                    border = BorderStroke(1.dp, Color(0xFF34D399))
                 ) {
-                    Text(if (language == Language.BENGALI) "বুঝেছি" else "Understood")
+                    Text(
+                        text = if (language == Language.BENGALI) "বুঝেছি" else "Understood",
+                        fontWeight = FontWeight.Bold
+                    )
                 }
             }
         )
@@ -734,9 +756,16 @@ fun EggRecordDialog(
                 onClick = {
                     showConfirmSaveAlert = true
                 },
-                colors = ButtonDefaults.buttonColors(containerColor = VividAmber)
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = Color(0xFFD97706),
+                    contentColor = Color.White
+                ),
+                border = BorderStroke(1.dp, Color(0xFFFBBF24))
             ) {
-                Text(if (language == Language.BENGALI) "সংরক্ষণ করুন" else "Save")
+                Text(
+                    text = if (language == Language.BENGALI) "সংরক্ষণ করুন" else "Save",
+                    fontWeight = FontWeight.Bold
+                )
             }
         },
         dismissButton = {
@@ -792,9 +821,16 @@ fun EggRecordDialog(
                         showConfirmSaveAlert = false
                         onConfirm(updated)
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = VividGreen)
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Color(0xFF059669),
+                        contentColor = Color.White
+                    ),
+                    border = BorderStroke(1.dp, Color(0xFF34D399))
                 ) {
-                    Text(if (language == Language.BENGALI) "হ্যাঁ, সংরক্ষণ করুন" else "Yes, Save")
+                    Text(
+                        text = if (language == Language.BENGALI) "হ্যাঁ, সংরক্ষণ করুন" else "Yes, Save",
+                        fontWeight = FontWeight.Bold
+                    )
                 }
             },
             dismissButton = {

@@ -121,6 +121,19 @@ class MessRepository(
         prefs?.edit()?.clear()?.apply()
     }
 
+    fun getCopiedMealDates(): Set<String> {
+        return prefs?.getStringSet("copied_meal_dates", emptySet())?.toSet() ?: emptySet()
+    }
+
+    fun markMealDateCopied(targetDate: String) {
+        val updated = getCopiedMealDates().toMutableSet().apply { add(targetDate) }
+        prefs?.edit()?.putStringSet("copied_meal_dates", updated)?.apply()
+    }
+
+    fun clearCopiedMealDates() {
+        prefs?.edit()?.remove("copied_meal_dates")?.apply()
+    }
+
     val auth = Firebase.auth
 
     fun getCurrentUserUid(): String? = auth.currentUser?.uid

@@ -33,6 +33,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import com.example.ui.components.Admin3TierSecurityDialog
 import com.example.ui.components.AdminOtpDialog
@@ -230,6 +231,7 @@ fun MainAppContent(
     val userMessage by viewModel.userMessage.collectAsState()
 
     val isAdmin by viewModel.isUserAdminFlow.collectAsState()
+    val copiedMealDates by viewModel.copiedMealDates.collectAsState()
     val available45Dates = remember(selectedDate) { viewModel.getAvailable45Dates() }
 
     LaunchedEffect(isAdmin) {
@@ -370,9 +372,15 @@ fun MainAppContent(
                         showSignOutConfirmDialog = false
                         onSignedOut()
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Color(0xFFDC2626),
+                        contentColor = Color.White
+                    )
                 ) {
-                    Text(if (language == Language.BENGALI) "লগআউট নিশ্চিত" else "Confirm Logout")
+                    Text(
+                        text = if (language == Language.BENGALI) "লগআউট নিশ্চিত" else "Confirm Logout",
+                        fontWeight = FontWeight.Bold
+                    )
                 }
             },
             dismissButton = {
@@ -541,6 +549,7 @@ fun MainAppContent(
                         },
                         onSaveMember = { viewModel.saveMember(it) },
                         onDeleteMember = { id, name -> viewModel.deleteMember(id, name) },
+                        copiedMealDates = copiedMealDates,
                         onCopyPreviousDayMeals = { viewModel.copyMealsFromPreviousDate(it) }
                     )
                     2 -> BazaarScreen(
@@ -629,6 +638,9 @@ fun MainAppContent(
                             },
                             onDeleteLoan = { loanId, onDone ->
                                 viewModel.deleteLoan(loanId, onDone)
+                            },
+                            onDeleteMember = { id, name ->
+                                viewModel.deleteMember(id, name)
                             }
                         )
                     }

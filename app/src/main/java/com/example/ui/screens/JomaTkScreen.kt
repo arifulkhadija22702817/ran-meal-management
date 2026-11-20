@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import android.widget.Toast
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -404,15 +405,19 @@ fun JomaTkScreen(
                             onClick = { memberToUpdateDeposit = memSummary },
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(42.dp),
+                                .height(44.dp),
                             shape = RoundedCornerShape(10.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary)
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = Color(0xFF059669),
+                                contentColor = Color.White
+                            ),
+                            border = BorderStroke(1.dp, Color(0xFF34D399))
                         ) {
                             Icon(Icons.Default.Payments, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
                                 text = if (language == Language.BENGALI) "টাকা জমা যোগ / এডিট" else "Update Deposit",
-                                fontSize = 12.sp,
+                                fontSize = 12.5.sp,
                                 fontWeight = FontWeight.Bold
                             )
                         }
@@ -472,11 +477,25 @@ fun JomaTkScreen(
                             onClick = { mode = "add" },
                             modifier = Modifier.weight(1f),
                             shape = RoundedCornerShape(8.dp),
-                            colors = if (mode == "add") ButtonDefaults.outlinedButtonColors(containerColor = EmeraldPrimary.copy(alpha = 0.15f)) else ButtonDefaults.outlinedButtonColors()
+                            colors = if (mode == "add") {
+                                ButtonDefaults.outlinedButtonColors(
+                                    containerColor = Color(0xFF059669),
+                                    contentColor = Color.White
+                                )
+                            } else {
+                                ButtonDefaults.outlinedButtonColors(
+                                    containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                                    contentColor = MaterialTheme.colorScheme.onSurface
+                                )
+                            },
+                            border = BorderStroke(
+                                width = if (mode == "add") 1.5.dp else 1.dp,
+                                color = if (mode == "add") Color(0xFF34D399) else MaterialTheme.colorScheme.outline
+                            )
                         ) {
                             Text(
                                 text = if (language == Language.BENGALI) "নতুন টাকা যোগ (+)" else "Add (+)",
-                                fontWeight = if (mode == "add") FontWeight.Bold else FontWeight.Normal,
+                                fontWeight = FontWeight.Bold,
                                 fontSize = 12.sp
                             )
                         }
@@ -484,11 +503,25 @@ fun JomaTkScreen(
                             onClick = { mode = "set" },
                             modifier = Modifier.weight(1f),
                             shape = RoundedCornerShape(8.dp),
-                            colors = if (mode == "set") ButtonDefaults.outlinedButtonColors(containerColor = EmeraldPrimary.copy(alpha = 0.15f)) else ButtonDefaults.outlinedButtonColors()
+                            colors = if (mode == "set") {
+                                ButtonDefaults.outlinedButtonColors(
+                                    containerColor = Color(0xFF2563EB),
+                                    contentColor = Color.White
+                                )
+                            } else {
+                                ButtonDefaults.outlinedButtonColors(
+                                    containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                                    contentColor = MaterialTheme.colorScheme.onSurface
+                                )
+                            },
+                            border = BorderStroke(
+                                width = if (mode == "set") 1.5.dp else 1.dp,
+                                color = if (mode == "set") Color(0xFF60A5FA) else MaterialTheme.colorScheme.outline
+                            )
                         ) {
                             Text(
                                 text = if (language == Language.BENGALI) "মোট জমা পরিবর্তন" else "Set Total",
-                                fontWeight = if (mode == "set") FontWeight.Bold else FontWeight.Normal,
+                                fontWeight = FontWeight.Bold,
                                 fontSize = 12.sp
                             )
                         }
@@ -570,9 +603,16 @@ fun JomaTkScreen(
                             memberToUpdateDeposit = null
                         }
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary)
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Color(0xFF059669),
+                        contentColor = Color.White
+                    ),
+                    border = BorderStroke(1.dp, Color(0xFF34D399))
                 ) {
-                    Text(if (language == Language.BENGALI) "এগিয়ে যান" else "Continue")
+                    Text(
+                        text = if (language == Language.BENGALI) "এগিয়ে যান" else "Continue",
+                        fontWeight = FontWeight.Bold
+                    )
                 }
             },
             dismissButton = {
@@ -618,9 +658,16 @@ fun JomaTkScreen(
                         onUpdateMemberDeposit(updated)
                         pendingConfirmation = null
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary)
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Color(0xFF059669),
+                        contentColor = Color.White
+                    ),
+                    border = BorderStroke(1.dp, Color(0xFF34D399))
                 ) {
-                    Text(if (language == Language.BENGALI) "হ্যাঁ, সংরক্ষণ করুন" else "Yes, Save")
+                    Text(
+                        text = if (language == Language.BENGALI) "হ্যাঁ, সংরক্ষণ করুন" else "Yes, Save",
+                        fontWeight = FontWeight.Bold
+                    )
                 }
             },
             dismissButton = {
@@ -678,9 +725,16 @@ fun JomaTkScreen(
                             Toast.LENGTH_SHORT
                         ).show()
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary)
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Color(0xFF059669),
+                        contentColor = Color.White
+                    ),
+                    border = BorderStroke(1.dp, Color(0xFF34D399))
                 ) {
-                    Text(if (language == Language.BENGALI) "সংরক্ষণ করুন" else "Save")
+                    Text(
+                        text = if (language == Language.BENGALI) "সংরক্ষণ করুন" else "Save",
+                        fontWeight = FontWeight.Bold
+                    )
                 }
             },
             dismissButton = {
