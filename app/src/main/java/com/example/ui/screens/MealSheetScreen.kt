@@ -1,9 +1,11 @@
 package com.example.ui.screens
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -48,6 +50,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
@@ -60,6 +63,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -125,6 +129,32 @@ fun MealSheetScreen(
     var showUnauthorizedDialog by remember { mutableStateOf(false) }
     var showLockedDialog by remember { mutableStateOf(false) }
 
+    val todayStr = remember(selectedDate) {
+        SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+    }
+    val yesterdayStr = remember(todayStr) { shiftDate(todayStr, -1) }
+    val tomorrowStr = remember(todayStr) { shiftDate(todayStr, 1) }
+
+    // Earliest date from which meals have been running; fallback to today when no meal record exists yet
+    val mealStartDate = remember(dailyMeals, todayStr) {
+        val earliestRecorded = dailyMeals
+            .mapNotNull { meal ->
+                meal.date.takeIf { d -> d.matches(Regex("\\d{4}-\\d{2}-\\d{2}")) }
+            }
+            .minOrNull()
+        if (earliestRecorded != null && earliestRecorded <= todayStr) earliestRecorded else todayStr
+    }
+
+    val prevDateStr = remember(selectedDate) { shiftDate(selectedDate, -1) }
+    val canGoPrev = prevDateStr >= mealStartDate
+    val canSelectYesterday = yesterdayStr >= mealStartDate
+
+    LaunchedEffect(mealStartDate, selectedDate) {
+        if (selectedDate < mealStartDate) {
+            onDateSelected(mealStartDate)
+        }
+    }
+
     val currentDailyMeal = dailyMeals.firstOrNull { it.date == selectedDate }
     val isMealSheetLocked = AntiCorruptionPolicy.isMealLocked(currentDailyMeal, selectedDate)
 
@@ -137,17 +167,22 @@ fun MealSheetScreen(
     Scaffold(
         floatingActionButton = {
             if (isAdmin) {
-                FloatingActionButton(
+                ExtendedFloatingActionButton(
                     onClick = {
                         editingMember = null
                         showMemberDialog = true
                     },
                     containerColor = VividGreenActive,
                     contentColor = Color.White,
+                    icon = { Icon(imageVector = Icons.Default.Add, contentDescription = "Add Member") },
+                    text = {
+                        Text(
+                            text = if (language == Language.BENGALI) "সদস্য যোগ" else "Add Member",
+                            fontWeight = FontWeight.Bold
+                        )
+                    },
                     modifier = Modifier.testTag("add_member_fab")
-                ) {
-                    Icon(imageVector = Icons.Default.Add, contentDescription = "Add Member")
-                }
+                )
             }
         }
     ) { paddingValues ->
@@ -236,10 +271,9 @@ fun MealSheetScreen(
                 }
             }
 
-            // 2. 1-Click Copy Previous Day Meals Card (For Manager)
-            if (isAdmin && !isMealSheetLocked) {
+            // 2. 1-Click Copy Previous Day Meals Card (For Manager, only if previous day is within active meal start date)
+            if (isAdmin && !isMealSheetLocked && canGoPrev) {
                 item {
-                    val prevDateStr = shiftDate(selectedDate, -1)
                     Card(
                         shape = RoundedCornerShape(14.dp),
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)),
@@ -290,8 +324,9 @@ fun MealSheetScreen(
                 }
             }
 
-            // 3. Date Picker Header with Next/Prev navigation and 45-day Selector Button
+            // 3. Date Picker Header with Next/Prev navigation and highlighted shortcut buttons
             item {
+                val isDark = isSystemInDarkTheme()
                 Card(
                     shape = RoundedCornerShape(16.dp),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -304,24 +339,31 @@ fun MealSheetScreen(
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Button(
-                                onClick = { onDateSelected(shiftDate(selectedDate, -1)) },
-                                shape = RoundedCornerShape(8.dp),
-                                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                                modifier = Modifier.height(36.dp)
+                                onClick = { if (canGoPrev) onDateSelected(prevDateStr) },
+                                enabled = canGoPrev,
+                                shape = RoundedCornerShape(10.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = Color(0xFF0284C7),
+                                    contentColor = Color.White,
+                                    disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                                    disabledContentColor = Color(0xFF94A3B8)
+                                ),
+                                border = if (canGoPrev) BorderStroke(1.dp, Color(0xFF38BDF8)) else BorderStroke(1.dp, Color(0xFF64748B).copy(alpha = 0.3f)),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                modifier = Modifier
+                                    .height(38.dp)
+                                    .testTag("prev_day_button")
                             ) {
                                 Icon(
                                     Icons.Default.ChevronLeft,
                                     contentDescription = "Previous Day",
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.size(18.dp)
                                 )
                                 Spacer(modifier = Modifier.width(2.dp))
                                 Text(
                                     text = if (language == Language.BENGALI) "পূর্বের দিন" else "Prev",
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.Bold
                                 )
                             }
 
@@ -335,28 +377,32 @@ fun MealSheetScreen(
                                 Text(
                                     text = selectedDate,
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
+                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
                                 )
                             }
 
                             Button(
                                 onClick = { onDateSelected(shiftDate(selectedDate, 1)) },
-                                shape = RoundedCornerShape(8.dp),
-                                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                                modifier = Modifier.height(36.dp)
+                                shape = RoundedCornerShape(10.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = Color(0xFF0D9488),
+                                    contentColor = Color.White
+                                ),
+                                border = BorderStroke(1.dp, Color(0xFF2DD4BF)),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                modifier = Modifier
+                                    .height(38.dp)
+                                    .testTag("next_day_button")
                             ) {
                                 Text(
                                     text = if (language == Language.BENGALI) "পরের দিন" else "Next",
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.Bold
                                 )
                                 Spacer(modifier = Modifier.width(2.dp))
                                 Icon(
                                     Icons.Default.ChevronRight,
                                     contentDescription = "Next Day",
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.size(18.dp)
                                 )
                             }
@@ -364,51 +410,147 @@ fun MealSheetScreen(
 
                         Spacer(modifier = Modifier.height(10.dp))
 
-                        // Quick date shortcut chips & 45-day picker trigger
+                        // Quick date shortcut buttons & highlighted date picker trigger
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            val todayStr = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
-                            val yesterdayStr = shiftDate(todayStr, -1)
-                            val tomorrowStr = shiftDate(todayStr, 1)
+                            Row(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                // Yesterday button (disabled when earlier than mealStartDate)
+                                val isYesterdaySelected = selectedDate == yesterdayStr && canSelectYesterday
+                                Surface(
+                                    onClick = { if (canSelectYesterday) onDateSelected(yesterdayStr) },
+                                    enabled = canSelectYesterday,
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = when {
+                                        !canSelectYesterday -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
+                                        isYesterdaySelected -> Color(0xFF2563EB)
+                                        else -> Color(0xFF2563EB).copy(alpha = 0.16f)
+                                    },
+                                    border = BorderStroke(
+                                        width = if (isYesterdaySelected) 1.5.dp else 1.dp,
+                                        color = when {
+                                            !canSelectYesterday -> Color(0xFF64748B).copy(alpha = 0.3f)
+                                            isYesterdaySelected -> Color(0xFF60A5FA)
+                                            else -> Color(0xFF3B82F6)
+                                        }
+                                    ),
+                                    modifier = Modifier
+                                        .height(34.dp)
+                                        .testTag("yesterday_chip")
+                                ) {
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier.padding(horizontal = 9.dp)
+                                    ) {
+                                        Text(
+                                            text = if (language == Language.BENGALI) "গতকাল" else "Yesterday",
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = when {
+                                                !canSelectYesterday -> Color(0xFF94A3B8)
+                                                isYesterdaySelected -> Color.White
+                                                isDark -> Color(0xFF93C5FD)
+                                                else -> Color(0xFF1D4ED8)
+                                            }
+                                        )
+                                    }
+                                }
 
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                FilterChip(
-                                    selected = selectedDate == yesterdayStr,
-                                    onClick = { onDateSelected(yesterdayStr) },
-                                    label = { Text(if (language == Language.BENGALI) "গতকাল" else "Yesterday", fontSize = 11.sp) }
-                                )
-                                FilterChip(
-                                    selected = selectedDate == todayStr,
+                                // Today button
+                                val isTodaySelected = selectedDate == todayStr
+                                Surface(
                                     onClick = { onDateSelected(todayStr) },
-                                    label = { Text(if (language == Language.BENGALI) "আজকে" else "Today", fontSize = 11.sp) }
-                                )
-                                FilterChip(
-                                    selected = selectedDate == tomorrowStr,
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = if (isTodaySelected) VividGreenActive else VividGreenActive.copy(alpha = 0.16f),
+                                    border = BorderStroke(
+                                        width = if (isTodaySelected) 1.5.dp else 1.dp,
+                                        color = if (isTodaySelected) Color(0xFF34D399) else VividGreenBorder
+                                    ),
+                                    modifier = Modifier
+                                        .height(34.dp)
+                                        .testTag("today_chip")
+                                ) {
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier.padding(horizontal = 9.dp)
+                                    ) {
+                                        Text(
+                                            text = if (language == Language.BENGALI) "আজকে" else "Today",
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = when {
+                                                isTodaySelected -> Color.White
+                                                isDark -> Color(0xFF6EE7B7)
+                                                else -> Color(0xFF047857)
+                                            }
+                                        )
+                                    }
+                                }
+
+                                // Tomorrow button
+                                val isTomorrowSelected = selectedDate == tomorrowStr
+                                Surface(
                                     onClick = { onDateSelected(tomorrowStr) },
-                                    label = { Text(if (language == Language.BENGALI) "আগামীকাল" else "Tomorrow", fontSize = 11.sp) }
-                                )
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = if (isTomorrowSelected) Color(0xFFD97706) else Color(0xFFF59E0B).copy(alpha = 0.16f),
+                                    border = BorderStroke(
+                                        width = if (isTomorrowSelected) 1.5.dp else 1.dp,
+                                        color = if (isTomorrowSelected) Color(0xFFFBBF24) else Color(0xFFD97706)
+                                    ),
+                                    modifier = Modifier
+                                        .height(34.dp)
+                                        .testTag("tomorrow_chip")
+                                ) {
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier.padding(horizontal = 9.dp)
+                                    ) {
+                                        Text(
+                                            text = if (language == Language.BENGALI) "আগামীকাল" else "Tomorrow",
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = when {
+                                                isTomorrowSelected -> Color.White
+                                                isDark -> Color(0xFFFCD34D)
+                                                else -> Color(0xFFB45309)
+                                            }
+                                        )
+                                    }
+                                }
                             }
+                            Spacer(modifier = Modifier.width(6.dp))
 
                             Button(
                                 onClick = { show45DatesPicker = true },
-                                shape = RoundedCornerShape(8.dp),
-                                colors = ButtonDefaults.buttonColors(containerColor = VividGreenActive.copy(alpha = 0.15f)),
-                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                                modifier = Modifier.height(32.dp)
+                                shape = RoundedCornerShape(10.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = Color(0xFF7C3AED),
+                                    contentColor = Color.White
+                                ),
+                                border = BorderStroke(1.dp, Color(0xFFA78BFA)),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                modifier = Modifier
+                                    .height(34.dp)
+                                    .testTag("dates_45_button")
                             ) {
                                 Icon(
                                     Icons.Default.CalendarMonth,
                                     contentDescription = null,
-                                    tint = VividGreenActive,
+                                    tint = Color.White,
                                     modifier = Modifier.size(15.dp)
                                 )
                                 Spacer(modifier = Modifier.width(4.dp))
                                 Text(
                                     text = if (language == Language.BENGALI) "৪৫ দিন" else "45 Days",
-                                    color = VividGreenActive,
+                                    color = Color.White,
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold
                                 )
@@ -711,22 +853,13 @@ fun MealSheetScreen(
                                 }
                             }
 
-                            // Attendance Toggle Button (Click to toggle full-day meal presence)
+                            // Read-only Meal Status Pill (Non-clickable; meals can only be toggled via Breakfast/Lunch/Dinner buttons)
                             Surface(
-                                onClick = {
-                                    if (!isAdmin) {
-                                        showUnauthorizedDialog = true
-                                    } else if (isMealSheetLocked) {
-                                        showLockedDialog = true
-                                    } else {
-                                        onToggleFullDayMeal(selectedDate, member.id, !isMemberPresent)
-                                    }
-                                },
                                 shape = RoundedCornerShape(20.dp),
-                                color = if (isMemberPresent) VividGreenActive.copy(alpha = 0.18f) else InactiveButtonBg,
-                                border = androidx.compose.foundation.BorderStroke(
+                                color = if (isMemberPresent) VividGreenActive.copy(alpha = 0.16f) else VividRedOff.copy(alpha = 0.12f),
+                                border = BorderStroke(
                                     1.2.dp,
-                                    if (isMemberPresent) VividGreenBorder else InactiveButtonBorder
+                                    if (isMemberPresent) VividGreenBorder else VividRedOff.copy(alpha = 0.55f)
                                 ),
                                 modifier = Modifier.testTag("attendance_badge_${member.id}")
                             ) {
@@ -737,8 +870,8 @@ fun MealSheetScreen(
                                     Icon(
                                         imageVector = if (isMemberPresent) Icons.Default.Check else Icons.Default.Close,
                                         contentDescription = null,
-                                        tint = if (isMemberPresent) VividGreenBorder else InactiveTextColor,
-                                        modifier = Modifier.size(15.dp)
+                                        tint = if (isMemberPresent) VividGreenBorder else VividRedOff,
+                                        modifier = Modifier.size(14.dp)
                                     )
                                     Spacer(modifier = Modifier.width(5.dp))
                                     Text(
@@ -749,7 +882,7 @@ fun MealSheetScreen(
                                             if (language == Language.BENGALI) "মিল বন্ধ (০)"
                                             else "Absent (0)"
                                         },
-                                        color = if (isMemberPresent) VividGreenBorder else InactiveTextColor,
+                                        color = if (isMemberPresent) VividGreenBorder else VividRedOff,
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 11.5.sp
                                     )
@@ -758,31 +891,46 @@ fun MealSheetScreen(
 
                             // Admin Edit / Delete (Manager Only)
                             if (isAdmin) {
-                                Row {
-                                    IconButton(
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Surface(
                                         onClick = {
                                             editingMember = member
                                             showMemberDialog = true
                                         },
-                                        modifier = Modifier.size(30.dp)
+                                        shape = CircleShape,
+                                        color = Color(0xFF2563EB).copy(alpha = 0.16f),
+                                        border = BorderStroke(1.dp, Color(0xFF3B82F6).copy(alpha = 0.6f)),
+                                        modifier = Modifier
+                                            .size(34.dp)
+                                            .testTag("edit_member_btn_${member.id}")
                                     ) {
-                                        Icon(
-                                            imageVector = Icons.Default.Edit,
-                                            contentDescription = "Edit Member",
-                                            modifier = Modifier.size(16.dp),
-                                            tint = MaterialTheme.colorScheme.primary
-                                        )
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Icon(
+                                                imageVector = Icons.Default.Edit,
+                                                contentDescription = "Edit Member",
+                                                modifier = Modifier.size(17.dp),
+                                                tint = if (isSystemInDarkTheme()) Color(0xFF60A5FA) else Color(0xFF1D4ED8)
+                                            )
+                                        }
                                     }
-                                    IconButton(
+                                    Surface(
                                         onClick = { memberToDelete = member },
-                                        modifier = Modifier.size(30.dp)
+                                        shape = CircleShape,
+                                        color = Color(0xFFDC2626).copy(alpha = 0.16f),
+                                        border = BorderStroke(1.dp, Color(0xFFEF4444).copy(alpha = 0.6f)),
+                                        modifier = Modifier
+                                            .size(34.dp)
+                                            .testTag("delete_member_btn_${member.id}")
                                     ) {
-                                        Icon(
-                                            imageVector = Icons.Default.Delete,
-                                            contentDescription = "Delete Member",
-                                            modifier = Modifier.size(16.dp),
-                                            tint = MaterialTheme.colorScheme.error
-                                        )
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Icon(
+                                                imageVector = Icons.Default.Delete,
+                                                contentDescription = "Delete Member",
+                                                modifier = Modifier.size(17.dp),
+                                                tint = if (isSystemInDarkTheme()) Color(0xFFF87171) else Color(0xFFDC2626)
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -923,8 +1071,11 @@ fun MealSheetScreen(
         )
     }
 
-    // 45 Days Date Selection Dialog
+    // 45 Days Date Selection Dialog (Only shows dates from mealStartDate onwards)
     if (show45DatesPicker) {
+        val validDates = remember(available45Dates, mealStartDate) {
+            available45Dates.filter { it >= mealStartDate }
+        }
         AlertDialog(
             onDismissRequest = { show45DatesPicker = false },
             title = {
@@ -936,7 +1087,7 @@ fun MealSheetScreen(
             },
             text = {
                 LazyColumn(modifier = Modifier.height(300.dp)) {
-                    items(available45Dates) { dateStr ->
+                    items(validDates) { dateStr ->
                         val isCurrent = (dateStr == selectedDate)
                         Row(
                             modifier = Modifier
@@ -1186,23 +1337,33 @@ private fun VibrantOptionButton(
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
+    val isDark = isSystemInDarkTheme()
     val bgColor = if (isSelected) {
-        if (enabled) activeColor else activeColor.copy(alpha = 0.5f)
-    } else InactiveButtonBg
+        if (enabled) activeColor else activeColor.copy(alpha = 0.55f)
+    } else {
+        if (enabled) activeColor.copy(alpha = 0.12f) else activeColor.copy(alpha = 0.06f)
+    }
 
     val borderColor = if (isSelected) {
-        if (enabled) activeBorderColor else activeBorderColor.copy(alpha = 0.5f)
-    } else InactiveButtonBorder
+        if (enabled) activeBorderColor else activeBorderColor.copy(alpha = 0.55f)
+    } else {
+        if (enabled) activeBorderColor.copy(alpha = 0.55f) else InactiveButtonBorder.copy(alpha = 0.45f)
+    }
 
-    val textColor = if (isSelected) Color.White else InactiveTextColor
-    val elevation = if (isSelected && enabled) 3.dp else 0.dp
+    val textColor = when {
+        isSelected -> Color.White
+        !enabled -> InactiveTextColor.copy(alpha = 0.7f)
+        isDark -> activeColor.copy(alpha = 0.95f)
+        else -> activeBorderColor
+    }
+    val elevation = if (isSelected && enabled) 4.dp else 0.dp
 
     Surface(
         onClick = onClick,
         enabled = enabled,
         shape = RoundedCornerShape(10.dp),
         color = bgColor,
-        border = androidx.compose.foundation.BorderStroke(if (isSelected) 1.5.dp else 1.dp, borderColor),
+        border = BorderStroke(if (isSelected) 1.5.dp else 1.dp, borderColor),
         shadowElevation = elevation,
         modifier = modifier.height(42.dp)
     ) {
@@ -1224,7 +1385,7 @@ private fun VibrantOptionButton(
                     text = label,
                     color = textColor,
                     fontSize = 12.sp,
-                    fontWeight = if (isSelected) FontWeight.ExtraBold else FontWeight.Medium
+                    fontWeight = if (isSelected) FontWeight.ExtraBold else FontWeight.Bold
                 )
             }
         }
@@ -1288,18 +1449,19 @@ fun MemberEditDialog(
     onDismiss: () -> Unit,
     onConfirm: (Member) -> Unit
 ) {
+    val isNewMember = (member == null)
     var name by remember { mutableStateOf(member?.name ?: "") }
     var phone by remember { mutableStateOf(member?.phone ?: "+8801") }
     var roomNumber by remember { mutableStateOf(member?.roomNumber ?: "") }
-    var potDeposits by remember { mutableStateOf(member?.potDeposits?.toString() ?: "20") }
-    var cashDeposits by remember { mutableStateOf(member?.cashDeposits?.toString() ?: "2000") }
+    var potDeposits by remember { mutableStateOf(member?.potDeposits?.toString() ?: "0") }
+    var cashDeposits by remember { mutableStateOf(member?.cashDeposits?.toString() ?: "0") }
     var active by remember { mutableStateOf(member?.active ?: true) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
         title = {
             Text(
-                if (member == null)
+                if (isNewMember)
                     (if (language == Language.BENGALI) "নতুন সদস্য যোগ করুন" else "Add New Member")
                 else
                     (if (language == Language.BENGALI) "সদস্য তথ্য পরিবর্তন" else "Edit Member")
@@ -1325,18 +1487,25 @@ fun MemberEditDialog(
                     label = { Text(if (language == Language.BENGALI) "রুম বা সিট" else "Room / Seat") },
                     modifier = Modifier.fillMaxWidth()
                 )
-                OutlinedTextField(
-                    value = potDeposits,
-                    onValueChange = { potDeposits = it },
-                    label = { Text(if (language == Language.BENGALI) "জমা চাউল (পট)" else "Rice Pot Deposit") },
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = cashDeposits,
-                    onValueChange = { cashDeposits = it },
-                    label = { Text(if (language == Language.BENGALI) "জমা টাকা (৳)" else "Cash Bazaar Deposit (৳)") },
-                    modifier = Modifier.fillMaxWidth()
-                )
+                // Only show deposit inputs when adding a NEW member; hidden when editing an existing member
+                if (isNewMember) {
+                    OutlinedTextField(
+                        value = potDeposits,
+                        onValueChange = { potDeposits = it },
+                        label = { Text(if (language == Language.BENGALI) "জমা চাউল (পট)" else "Rice Pot Deposit") },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("new_member_pot_deposit_input")
+                    )
+                    OutlinedTextField(
+                        value = cashDeposits,
+                        onValueChange = { cashDeposits = it },
+                        label = { Text(if (language == Language.BENGALI) "জমা টাকা (৳)" else "Cash Bazaar Deposit (৳)") },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("new_member_cash_deposit_input")
+                    )
+                }
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -1355,8 +1524,8 @@ fun MemberEditDialog(
                             name = name,
                             phone = phone,
                             roomNumber = roomNumber,
-                            potDeposits = potDeposits.toDoubleOrNull() ?: 0.0,
-                            cashDeposits = cashDeposits.toDoubleOrNull() ?: 0.0,
+                            potDeposits = if (isNewMember) (potDeposits.toDoubleOrNull() ?: 0.0) else member!!.potDeposits,
+                            cashDeposits = if (isNewMember) (cashDeposits.toDoubleOrNull() ?: 0.0) else member!!.cashDeposits,
                             active = active
                         )
                         onConfirm(updated)

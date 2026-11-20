@@ -1,6 +1,9 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,16 +22,19 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AdminPanelSettings
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.SwapHoriz
+import androidx.compose.material.icons.filled.Tune
 import com.example.ui.components.AdminManualMealRateCard
 import com.example.ui.components.AdminPrivateLoansCard
 import com.example.ui.components.ChangeAdminPasswordDialog
 import com.example.ui.components.PasswordRequirementChecklist
+import com.example.ui.components.formatCurrencyRate
 import com.example.util.AdminPasswordValidator
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -40,6 +46,9 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -58,6 +67,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.model.AdminHandoverRecord
 import com.example.data.model.AuditLog
+import com.example.data.model.CALCULATION_MODE_BAZAAR_RATE
+import com.example.data.model.CALCULATION_MODE_FIXED_DAILY
 import com.example.data.model.LoanRecord
 import com.example.data.model.Member
 import com.example.data.model.Mess
@@ -80,11 +91,13 @@ fun AdminAuditScreen(
     onTransferAdmin: (newEmail: String, newUid: String) -> Unit = { _, _ -> },
     onTransferAdminWithPassword: (currentPassword: String, newEmail: String, newPassword: String?, onDone: (Boolean) -> Unit) -> Unit = { _, _, _, _ -> },
     onChangePassword: (oldPass: String?, newPass: String, onDone: (Boolean, String) -> Unit) -> Unit = { _, _, _ -> },
+    onToggleCalculationMode: (String) -> Unit = {},
     onSaveMealRates: (fullRate: Double, partialRate: Double, onDone: (Boolean, String) -> Unit) -> Unit = { _, _, _ -> },
     onSaveLoan: (LoanRecord, onDone: (Boolean, String) -> Unit) -> Unit = { _, _ -> },
     onRecordLoanRepayment: (LoanRecord, Double, onDone: (Boolean, String) -> Unit) -> Unit = { _, _, _ -> },
     onDeleteLoan: (String, onDone: (Boolean, String) -> Unit) -> Unit = { _, _ -> }
 ) {
+    val isFixedDaily = (mess?.calculationMode ?: CALCULATION_MODE_FIXED_DAILY) == CALCULATION_MODE_FIXED_DAILY
     var showTransferDialog by remember { mutableStateOf(false) }
     var showChangePasswordDialog by remember { mutableStateOf(false) }
 
@@ -198,15 +211,207 @@ fun AdminAuditScreen(
             }
         }
 
-        // Strictly Admin-Only: Manual Meal Rate Setup & Private Money Lending (টাকা ধার)
+        // Strictly Admin-Only: Calculation Mode Switcher + Conditional Manual Meal Rate Setup + Private Money Lending
         if (isAdmin) {
             item {
-                AdminManualMealRateCard(
-                    currentFullRate = mess?.fullMealRate ?: 0.0,
-                    currentPartialRate = mess?.partialMealRate ?: 0.0,
-                    language = language,
-                    onSaveRates = onSaveMealRates
-                )
+                val isDark = isSystemInDarkTheme()
+                val fullRateStr = formatCurrencyRate(mess?.fullMealRate ?: 0.0)
+                val halfRateStr = formatCurrencyRate(mess?.partialMealRate ?: 0.0)
+                val activeBlue = Color(0xFF2563EB)
+                val activeGreen = Color(0xFF10B981)
+
+                Card(
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    border = BorderStroke(
+                        width = 1.5.dp,
+                        color = if (isFixedDaily) activeBlue.copy(alpha = 0.7f) else activeGreen.copy(alpha = 0.7f)
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("admin_calculation_mode_card")
+                ) {
+                    Column(modifier = Modifier.padding(16.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(38.dp)
+                                        .clip(CircleShape)
+                                        .background(
+                                            if (isFixedDaily) activeBlue.copy(alpha = 0.16f)
+                                            else activeGreen.copy(alpha = 0.16f)
+                                        ),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Tune,
+                                        contentDescription = null,
+                                        tint = if (isFixedDaily) activeBlue else activeGreen,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Column {
+                                    Text(
+                                        text = if (language == Language.BENGALI)
+                                            "টাকার হিসাব পদ্ধতি (মিল রেট)"
+                                        else
+                                            "Calculation Mode (Meal Rate)",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        text = if (isFixedDaily) {
+                                            if (language == Language.BENGALI)
+                                                "১. ফিক্সড দৈনিক প্যাকেজ (${fullRateStr}৳/${halfRateStr}৳)"
+                                            else
+                                                "1. Fixed Daily Package (${fullRateStr}৳/${halfRateStr}৳)"
+                                        } else {
+                                            if (language == Language.BENGALI)
+                                                "২. বাজারের হিসাব অনুযায়ী মিল রেট"
+                                            else
+                                                "2. Bazaar Dynamic Meal Rate"
+                                        },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = when {
+                                            isFixedDaily && isDark -> Color(0xFF93C5FD)
+                                            isFixedDaily -> Color(0xFF1D4ED8)
+                                            isDark -> Color(0xFF6EE7B7)
+                                            else -> Color(0xFF047857)
+                                        }
+                                    )
+                                }
+                            }
+
+                            Switch(
+                                checked = isFixedDaily,
+                                onCheckedChange = { checked ->
+                                    val newMode = if (checked) CALCULATION_MODE_FIXED_DAILY else CALCULATION_MODE_BAZAAR_RATE
+                                    onToggleCalculationMode(newMode)
+                                },
+                                colors = SwitchDefaults.colors(
+                                    checkedThumbColor = Color.White,
+                                    checkedTrackColor = activeBlue,
+                                    uncheckedThumbColor = Color.White,
+                                    uncheckedTrackColor = activeGreen
+                                ),
+                                modifier = Modifier.testTag("admin_calculation_mode_switch")
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.height(12.dp))
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Surface(
+                                onClick = { onToggleCalculationMode(CALCULATION_MODE_FIXED_DAILY) },
+                                shape = RoundedCornerShape(10.dp),
+                                color = if (isFixedDaily) activeBlue else activeBlue.copy(alpha = 0.12f),
+                                border = BorderStroke(
+                                    width = if (isFixedDaily) 1.5.dp else 1.dp,
+                                    color = if (isFixedDaily) Color(0xFF60A5FA) else activeBlue.copy(alpha = 0.45f)
+                                ),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("admin_mode_fixed_btn")
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.Center,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp)
+                                ) {
+                                    if (isFixedDaily) {
+                                        Icon(
+                                            imageVector = Icons.Default.CheckCircle,
+                                            contentDescription = null,
+                                            tint = Color.White,
+                                            modifier = Modifier.size(15.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                    }
+                                    Text(
+                                        text = if (language == Language.BENGALI)
+                                            "ফিক্সড দৈনিক প্যাকেজ"
+                                        else
+                                            "Fixed Package",
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = when {
+                                            isFixedDaily -> Color.White
+                                            isDark -> Color(0xFF93C5FD)
+                                            else -> Color(0xFF1D4ED8)
+                                        }
+                                    )
+                                }
+                            }
+
+                            Surface(
+                                onClick = { onToggleCalculationMode(CALCULATION_MODE_BAZAAR_RATE) },
+                                shape = RoundedCornerShape(10.dp),
+                                color = if (!isFixedDaily) activeGreen else activeGreen.copy(alpha = 0.12f),
+                                border = BorderStroke(
+                                    width = if (!isFixedDaily) 1.5.dp else 1.dp,
+                                    color = if (!isFixedDaily) Color(0xFF34D399) else activeGreen.copy(alpha = 0.45f)
+                                ),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("admin_mode_bazaar_btn")
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.Center,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp)
+                                ) {
+                                    if (!isFixedDaily) {
+                                        Icon(
+                                            imageVector = Icons.Default.CheckCircle,
+                                            contentDescription = null,
+                                            tint = Color.White,
+                                            modifier = Modifier.size(15.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                    }
+                                    Text(
+                                        text = if (language == Language.BENGALI)
+                                            "বাজারের হিসাব অনুযায়ী"
+                                        else
+                                            "Bazaar Rate",
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = when {
+                                            !isFixedDaily -> Color.White
+                                            isDark -> Color(0xFF6EE7B7)
+                                            else -> Color(0xFF047857)
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            item {
+                AnimatedVisibility(visible = isFixedDaily) {
+                    AdminManualMealRateCard(
+                        currentFullRate = mess?.fullMealRate ?: 0.0,
+                        currentPartialRate = mess?.partialMealRate ?: 0.0,
+                        language = language,
+                        onSaveRates = onSaveMealRates
+                    )
+                }
             }
 
             item {

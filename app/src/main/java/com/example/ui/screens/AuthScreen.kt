@@ -45,8 +45,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -188,19 +192,22 @@ fun AuthScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
-            // App Logo Icon
-            Box(
+            // App Logo
+            Surface(
                 modifier = Modifier
                     .size(92.dp)
-                    .clip(RoundedCornerShape(28.dp))
-                    .background(EmeraldPrimary),
-                contentAlignment = Alignment.Center
+                    .testTag("auth_app_logo"),
+                shape = RoundedCornerShape(26.dp),
+                border = BorderStroke(1.5.dp, AmberSecondary.copy(alpha = 0.7f)),
+                tonalElevation = 4.dp
             ) {
-                Icon(
-                    imageVector = Icons.Default.Restaurant,
+                Image(
+                    painter = painterResource(id = R.drawable.ic_messmate_logo_1793280490399),
                     contentDescription = "Meal Management Logo",
-                    tint = Color.White,
-                    modifier = Modifier.size(50.dp)
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clip(RoundedCornerShape(26.dp))
                 )
             }
 

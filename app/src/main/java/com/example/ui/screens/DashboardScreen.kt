@@ -35,7 +35,6 @@ import androidx.compose.material.icons.filled.Savings
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.ShoppingCart
-import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.Warning
@@ -50,8 +49,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -69,7 +66,6 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.data.model.CALCULATION_MODE_BAZAAR_RATE
 import com.example.data.model.CALCULATION_MODE_FIXED_DAILY
 import com.example.data.model.DailyMeal
 import com.example.data.model.EggSummary
@@ -184,118 +180,6 @@ fun DashboardScreen(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // Calculation Mode Switcher Card (User Requested Dual Calculation System Toggle)
-        item {
-            Card(
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(
-                    containerColor = if (isFixedDaily) Color(0xFFEFF6FF) else Color(0xFFF0FDF4)
-                ),
-                border = androidx.compose.foundation.BorderStroke(
-                    width = 1.5.dp,
-                    color = if (isFixedDaily) Color(0xFF3B82F6) else Color(0xFF10B981)
-                ),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    val fullRateStr = com.example.ui.components.formatCurrencyRate(summary.fullMealRate)
-                    val halfRateStr = com.example.ui.components.formatCurrencyRate(summary.partialMealRate)
-                    val ratesUnset = summary.fullMealRate == 0.0 && summary.partialMealRate == 0.0
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Box(
-                                modifier = Modifier
-                                    .size(36.dp)
-                                    .clip(CircleShape)
-                                    .background(
-                                        if (isFixedDaily) Color(0xFF3B82F6).copy(alpha = 0.15f)
-                                        else Color(0xFF10B981).copy(alpha = 0.15f)
-                                    ),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Tune,
-                                    contentDescription = null,
-                                    tint = if (isFixedDaily) Color(0xFF2563EB) else Color(0xFF059669),
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                            Spacer(modifier = Modifier.width(10.dp))
-                            Column {
-                                Text(
-                                    text = if (language == Language.BENGALI) "টাকার হিসাব পদ্ধতি (Toggle)" else "Calculation Mode",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                Text(
-                                    text = if (isFixedDaily) {
-                                        if (language == Language.BENGALI)
-                                            "১. ফিক্সড দৈনিক প্যাকেজ (${fullRateStr}৳/${halfRateStr}৳)"
-                                        else
-                                            "1. Fixed Daily Package (${fullRateStr}৳/${halfRateStr}৳)"
-                                    } else {
-                                        if (language == Language.BENGALI) "২. বাজারের হিসাব অনুযায়ী মিল রেট" else "2. Bazaar Dynamic Rate"
-                                    },
-                                    style = MaterialTheme.typography.bodySmall,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = if (isFixedDaily) Color(0xFF1D4ED8) else Color(0xFF047857)
-                                )
-                            }
-                        }
-
-                        // Toggle Switch for Admin
-                        if (isAdmin) {
-                            Switch(
-                                checked = isFixedDaily,
-                                onCheckedChange = { checked ->
-                                    val newMode = if (checked) CALCULATION_MODE_FIXED_DAILY else CALCULATION_MODE_BAZAAR_RATE
-                                    onToggleCalculationMode?.invoke(newMode)
-                                },
-                                colors = SwitchDefaults.colors(
-                                    checkedThumbColor = Color.White,
-                                    checkedTrackColor = Color(0xFF3B82F6),
-                                    uncheckedThumbColor = Color.White,
-                                    uncheckedTrackColor = Color(0xFF10B981)
-                                )
-                            )
-                        }
-                    }
-
-                    if (isFixedDaily && isAdmin && onNavigateToAdminPanel != null) {
-                        Spacer(modifier = Modifier.height(6.dp))
-                        TextButton(
-                            onClick = onNavigateToAdminPanel,
-                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
-                            modifier = Modifier.testTag("dashboard_edit_meal_rate_btn")
-                        ) {
-                            Text(
-                                text = if (ratesUnset) {
-                                    if (language == Language.BENGALI)
-                                        "⚙️ অ্যাডমিন প্যানেল থেকে মিল রেট সেট করুন →"
-                                    else
-                                        "⚙️ Set meal rates in Admin Panel →"
-                                } else {
-                                    if (language == Language.BENGALI)
-                                        "⚙️ ফুল/হাফ মিল রেট পরিবর্তন করুন →"
-                                    else
-                                        "⚙️ Edit Full/Half rates →"
-                                },
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = Color(0xFF1D4ED8)
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
         // High-level banner adapting to current mode
         item {
             val fullBannerStr = com.example.ui.components.formatCurrencyRate(summary.fullMealRate)

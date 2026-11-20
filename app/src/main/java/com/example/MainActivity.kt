@@ -617,6 +617,7 @@ fun MainAppContent(
                             onChangePassword = { oldPass, newPass, onDone ->
                                 viewModel.changeAdminPassword(oldPass, newPass, onDone)
                             },
+                            onToggleCalculationMode = { viewModel.setCalculationMode(it) },
                             onSaveMealRates = { fullRate, partialRate, onDone ->
                                 viewModel.updateMealRates(fullRate, partialRate, onDone)
                             },
