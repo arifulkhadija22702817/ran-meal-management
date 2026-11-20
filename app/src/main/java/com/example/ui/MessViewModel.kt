@@ -8,6 +8,7 @@ import com.example.data.model.DailyMeal
 import com.example.data.model.EggRecord
 import com.example.data.model.EggSummary
 import com.example.data.model.Expense
+import com.example.data.model.LoanRecord
 import com.example.data.model.Member
 import com.example.data.model.Mess
 import com.example.data.model.MessBackup
@@ -223,8 +224,8 @@ class MessViewModel(
         selectedDate
     ) { (members, dailyMeals, expenses), (utilities, month, mess), date ->
         val mode = mess?.calculationMode ?: com.example.data.model.CALCULATION_MODE_FIXED_DAILY
-        val fullRate = mess?.fullMealRate ?: 40.0
-        val partialRate = mess?.partialMealRate ?: 25.0
+        val fullRate = mess?.fullMealRate ?: 0.0
+        val partialRate = mess?.partialMealRate ?: 0.0
         MessCalculator.calculateSummary(
             members = members,
             dailyMeals = dailyMeals,
@@ -400,6 +401,16 @@ class MessViewModel(
 
         effectiveManagerEmail.isNotBlank() && userEmail == effectiveManagerEmail
     }.stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
+    // Strictly Admin-Only: Loan snapshot listener only attaches when authenticated user IS the active admin
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val loansState: StateFlow<List<LoanRecord>> = isUserAdminFlow.flatMapLatest { isAdmin ->
+        if (!isAdmin) flowOf(emptyList())
+        else repository.observeLoans().catch { e ->
+            android.util.Log.e("MessViewModel", "observeLoans flow error: ${e.message}", e)
+            emit(emptyList())
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     init {
         // Auto carry-forward previous day's ON meals to today/next day for admin editing
@@ -1240,20 +1251,25 @@ class MessViewModel(
     }
 
     /**
-     * Toggles between FIXED_DAILY (40 Tk / 25 Tk) and BAZAAR_RATE modes.
+     * Toggles between FIXED_DAILY (admin-configured full/half rate) and BAZAAR_RATE modes.
      * Admin only.
      */
     fun setCalculationMode(mode: String) {
         if (!requireAdminOrShowError()) return
+        val full = messState.value?.fullMealRate ?: 0.0
+        val half = messState.value?.partialMealRate ?: 0.0
+        val fullStr = if (full % 1.0 == 0.0) full.toInt().toString() else String.format(Locale.US, "%.1f", full)
+        val halfStr = if (half % 1.0 == 0.0) half.toInt().toString() else String.format(Locale.US, "%.1f", half)
         viewModelScope.launch {
             _isOperationLoading.value = true
             val messId = messState.value?.id?.ifBlank { MessRepository.DEFAULT_MESS_ID } ?: MessRepository.DEFAULT_MESS_ID
             val result = repository.updateCalculationMode(messId, mode)
             _isOperationLoading.value = false
             result.onSuccess {
+                _localMessOverride.value = _localMessOverride.value?.copy(calculationMode = mode)
                 _userMessage.value = if (_currentLanguage.value == Language.BENGALI) {
                     if (mode == com.example.data.model.CALCULATION_MODE_FIXED_DAILY)
-                        "⚡ হিসাব পদ্ধতি পরিবর্তন: ফিক্সড দৈনিক প্যাকেজ (৪০৳/২৫৳) সক্রিয়!"
+                        "⚡ হিসাব পদ্ধতি পরিবর্তন: ফিক্সড দৈনিক প্যাকেজ (ফুল ${fullStr}৳ / হাফ ${halfStr}৳) সক্রিয়!"
                     else
                         "⚡ হিসাব পদ্ধতি পরিবর্তন: বাজারের হিসাব অনুযায়ী মিল রেট সক্রিয়!"
                 } else {
@@ -1261,6 +1277,137 @@ class MessViewModel(
                 }
             }.onFailure {
                 _userMessage.value = "Failed: ${it.message}"
+            }
+        }
+    }
+
+    /**
+     * Allows Admin to manually set or adjust Full Meal Rate and Half/Partial Meal Rate.
+     * Defaults to 0.0 when never configured by Admin.
+     */
+    fun updateMealRates(
+        fullRate: Double,
+        partialRate: Double,
+        onDone: (Boolean, String) -> Unit = { _, _ -> }
+    ) {
+        if (!requireAdminOrShowError()) {
+            onDone(false, if (_currentLanguage.value == Language.BENGALI) "শুধুমাত্র অ্যাডমিন মিল রেট পরিবর্তন করতে পারবেন।" else "Admin only.")
+            return
+        }
+        if (fullRate < 0.0 || partialRate < 0.0) {
+            val err = if (_currentLanguage.value == Language.BENGALI) "মিল রেট ঋণাত্মক হতে পারবে না।" else "Meal rates cannot be negative."
+            _userMessage.value = err
+            onDone(false, err)
+            return
+        }
+        val messId = messState.value?.id?.ifBlank { MessRepository.DEFAULT_MESS_ID } ?: MessRepository.DEFAULT_MESS_ID
+        val fullStr = if (fullRate % 1.0 == 0.0) fullRate.toInt().toString() else String.format(Locale.US, "%.1f", fullRate)
+        val halfStr = if (partialRate % 1.0 == 0.0) partialRate.toInt().toString() else String.format(Locale.US, "%.1f", partialRate)
+        viewModelScope.launch {
+            _isOperationLoading.value = true
+            val result = repository.updateCalculationRates(messId, fullRate, partialRate)
+            _isOperationLoading.value = false
+            result.onSuccess {
+                _localMessOverride.value = _localMessOverride.value?.copy(
+                    fullMealRate = fullRate,
+                    partialMealRate = partialRate
+                )
+                val msg = if (_currentLanguage.value == Language.BENGALI)
+                    "✅ মিল রেট আপডেট হয়েছে: ফুল ৳$fullStr / হাফ ৳$halfStr — সব হিসাব স্বয়ংক্রিয়ভাবে আপডেট হয়েছে।"
+                else
+                    "✅ Meal rates updated: Full ৳$fullStr / Half ৳$halfStr — calculations auto-updated."
+                _userMessage.value = msg
+                onDone(true, msg)
+            }.onFailure { err ->
+                val msg = err.message ?: "Failed to update rates"
+                _userMessage.value = msg
+                onDone(false, msg)
+            }
+        }
+    }
+
+    // --- Admin-Only Private Money Lending (টাকা ধার / লোন হিসাব) Actions ---
+
+    fun saveLoan(
+        loan: LoanRecord,
+        onDone: (Boolean, String) -> Unit = { _, _ -> }
+    ) {
+        if (!requireAdminOrShowError()) {
+            onDone(false, "Admin authorization required")
+            return
+        }
+        viewModelScope.launch {
+            _isOperationLoading.value = true
+            val result = repository.saveLoan(loan)
+            _isOperationLoading.value = false
+            result.onSuccess {
+                val msg = if (_currentLanguage.value == Language.BENGALI)
+                    "✅ ধারের হিসাব সফলভাবে সংরক্ষিত হয়েছে"
+                else
+                    "✅ Loan record saved"
+                _userMessage.value = msg
+                onDone(true, msg)
+            }.onFailure { err ->
+                val msg = err.message ?: "Failed to save loan"
+                _userMessage.value = msg
+                onDone(false, msg)
+            }
+        }
+    }
+
+    fun recordLoanRepayment(
+        loan: LoanRecord,
+        repaymentAmount: Double,
+        onDone: (Boolean, String) -> Unit = { _, _ -> }
+    ) {
+        if (!requireAdminOrShowError()) {
+            onDone(false, "Admin authorization required")
+            return
+        }
+        val messId = messState.value?.id?.ifBlank { MessRepository.DEFAULT_MESS_ID } ?: MessRepository.DEFAULT_MESS_ID
+        viewModelScope.launch {
+            _isOperationLoading.value = true
+            val result = repository.recordLoanRepayment(messId, loan, repaymentAmount)
+            _isOperationLoading.value = false
+            result.onSuccess {
+                val msg = if (_currentLanguage.value == Language.BENGALI)
+                    "✅ পরিশোধের টাকা সফলভাবে যুক্ত হয়েছে"
+                else
+                    "✅ Loan repayment recorded"
+                _userMessage.value = msg
+                onDone(true, msg)
+            }.onFailure { err ->
+                val msg = err.message ?: "Failed to record repayment"
+                _userMessage.value = msg
+                onDone(false, msg)
+            }
+        }
+    }
+
+    fun deleteLoan(
+        loanId: String,
+        onDone: (Boolean, String) -> Unit = { _, _ -> }
+    ) {
+        if (!requireAdminOrShowError()) {
+            onDone(false, "Admin authorization required")
+            return
+        }
+        val messId = messState.value?.id?.ifBlank { MessRepository.DEFAULT_MESS_ID } ?: MessRepository.DEFAULT_MESS_ID
+        viewModelScope.launch {
+            _isOperationLoading.value = true
+            val result = repository.deleteLoan(messId, loanId)
+            _isOperationLoading.value = false
+            result.onSuccess {
+                val msg = if (_currentLanguage.value == Language.BENGALI)
+                    "ধারের হিসাব মুছে ফেলা হয়েছে"
+                else
+                    "Loan record deleted"
+                _userMessage.value = msg
+                onDone(true, msg)
+            }.onFailure { err ->
+                val msg = err.message ?: "Failed to delete loan"
+                _userMessage.value = msg
+                onDone(false, msg)
             }
         }
     }

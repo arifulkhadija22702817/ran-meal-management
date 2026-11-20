@@ -5,9 +5,14 @@ import android.util.Log
 import com.example.R
 import com.example.data.model.AdminHandoverRecord
 import com.example.data.model.AuditLog
+import com.example.data.model.CALCULATION_MODE_FIXED_DAILY
 import com.example.data.model.DailyMeal
 import com.example.data.model.EggRecord
 import com.example.data.model.Expense
+import com.example.data.model.LOAN_STATUS_PAID
+import com.example.data.model.LOAN_STATUS_PARTIAL
+import com.example.data.model.LOAN_STATUS_PENDING
+import com.example.data.model.LoanRecord
 import com.example.data.model.Member
 import com.example.data.model.Mess
 import com.example.data.model.MessBackup
@@ -556,6 +561,9 @@ class MessRepository(
                     "managerEmail" to email,
                     "adminPassword" to hashedPassword,
                     "currentMonth" to month,
+                    "calculationMode" to CALCULATION_MODE_FIXED_DAILY,
+                    "fullMealRate" to 0.0,
+                    "partialMealRate" to 0.0,
                     "managerAssignedAt" to FieldValue.serverTimestamp(),
                     "createdAt" to FieldValue.serverTimestamp(),
                     "updatedAt" to FieldValue.serverTimestamp()
@@ -1159,17 +1167,153 @@ class MessRepository(
         fullRate: Double,
         partialRate: Double
     ): Result<Unit> {
+        if (fullRate < 0.0 || partialRate < 0.0) {
+            return Result.failure(IllegalArgumentException("মিল রেট ০ বা তার বেশি হতে হবে"))
+        }
         return try {
             val payload = mapOf(
                 "fullMealRate" to fullRate,
                 "partialMealRate" to partialRate,
                 "updatedAt" to FieldValue.serverTimestamp()
             )
-            db.collection("messes").document(messId).set(payload, SetOptions.merge()).awaitOfflineSafe()
-            logAudit(messId, "UPDATE_CALC_RATES", "Updated rates: Full=$fullRate, Partial=$partialRate")
+            db.collection("messes").document(messId).update(payload).awaitOfflineSafe()
+            logAudit(messId, "UPDATE_CALC_RATES", "Updated rates: Full=$fullRate, Half=$partialRate")
             Result.success(Unit)
         } catch (e: Exception) {
             Log.e(TAG, "updateCalculationRates failed", e)
+            Result.failure(e)
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // Admin-Only Private Money Lending (টাকা ধার / লোন হিসাব)
+    // -------------------------------------------------------------------------
+
+    fun observeLoans(messId: String = DEFAULT_MESS_ID): Flow<List<LoanRecord>> = callbackFlow {
+        val colRef = db.collection("messes").document(messId).collection("loans")
+        val registration = colRef.addSnapshotListener { snapshot, error ->
+            if (error != null) {
+                Log.w(TAG, "observeLoans snapshot error: ${error.message}")
+                return@addSnapshotListener
+            }
+            val loans = snapshot?.toObjects(LoanRecord::class.java) ?: emptyList()
+            trySend(
+                loans.sortedWith(
+                    compareByDescending<LoanRecord> { it.date }
+                        .thenByDescending { it.createdAt?.toDate()?.time ?: 0L }
+                )
+            )
+        }
+        awaitClose { registration.remove() }
+    }
+
+    suspend fun saveLoan(loan: LoanRecord): Result<Unit> {
+        val messId = loan.messId.ifBlank { DEFAULT_MESS_ID }
+        val cleanName = loan.borrowerName.trim().take(80)
+        if (cleanName.isBlank()) {
+            return Result.failure(IllegalArgumentException("ঋণগ্রহীতার নাম লিখুন"))
+        }
+        if (loan.amount <= 0.0) {
+            return Result.failure(IllegalArgumentException("ধারের টাকার পরিমাণ ০-এর বেশি হতে হবে"))
+        }
+        val cleanDate = loan.date.trim().ifBlank {
+            SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+        }.take(12)
+        val clampedPaid = loan.paidAmount.coerceIn(0.0, loan.amount)
+        val computedStatus = when {
+            clampedPaid >= loan.amount - 0.001 -> LOAN_STATUS_PAID
+            clampedPaid > 0.0 -> LOAN_STATUS_PARTIAL
+            else -> LOAN_STATUS_PENDING
+        }
+
+        val colRef = db.collection("messes").document(messId).collection("loans")
+        return try {
+            if (loan.id.isBlank()) {
+                val docRef = colRef.document()
+                val createPayload = hashMapOf<String, Any>(
+                    "messId" to messId,
+                    "borrowerName" to cleanName,
+                    "memberId" to loan.memberId.trim().take(128),
+                    "borrowerPhone" to loan.borrowerPhone.trim().take(30),
+                    "amount" to loan.amount,
+                    "paidAmount" to clampedPaid,
+                    "date" to cleanDate,
+                    "note" to loan.note.trim().take(300),
+                    "status" to computedStatus,
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+                docRef.set(createPayload).awaitOfflineSafe()
+            } else {
+                val docRef = colRef.document(loan.id)
+                val updatePayload = hashMapOf<String, Any>(
+                    "borrowerName" to cleanName,
+                    "memberId" to loan.memberId.trim().take(128),
+                    "borrowerPhone" to loan.borrowerPhone.trim().take(30),
+                    "amount" to loan.amount,
+                    "paidAmount" to clampedPaid,
+                    "date" to cleanDate,
+                    "note" to loan.note.trim().take(300),
+                    "status" to computedStatus,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+                docRef.update(updatePayload).awaitOfflineSafe()
+            }
+            Result.success(Unit)
+        } catch (e: Exception) {
+            Log.e(TAG, "saveLoan failed", e)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun recordLoanRepayment(
+        messId: String = DEFAULT_MESS_ID,
+        loan: LoanRecord,
+        repaymentAmount: Double
+    ): Result<Unit> {
+        if (loan.id.isBlank()) {
+            return Result.failure(IllegalArgumentException("Invalid loan ID"))
+        }
+        if (repaymentAmount <= 0.0) {
+            return Result.failure(IllegalArgumentException("পরিশোধের পরিমাণ ০-এর বেশি হতে হবে"))
+        }
+        val newPaid = (loan.paidAmount + repaymentAmount).coerceAtMost(loan.amount)
+        val newStatus = when {
+            newPaid >= loan.amount - 0.001 -> LOAN_STATUS_PAID
+            newPaid > 0.0 -> LOAN_STATUS_PARTIAL
+            else -> LOAN_STATUS_PENDING
+        }
+        return try {
+            db.collection("messes").document(messId).collection("loans").document(loan.id)
+                .update(
+                    mapOf(
+                        "paidAmount" to newPaid,
+                        "status" to newStatus,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+                .awaitOfflineSafe()
+            Result.success(Unit)
+        } catch (e: Exception) {
+            Log.e(TAG, "recordLoanRepayment failed", e)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteLoan(
+        messId: String = DEFAULT_MESS_ID,
+        loanId: String
+    ): Result<Unit> {
+        if (loanId.isBlank()) {
+            return Result.failure(IllegalArgumentException("Invalid loan ID"))
+        }
+        return try {
+            db.collection("messes").document(messId).collection("loans").document(loanId)
+                .delete()
+                .awaitOfflineSafe()
+            Result.success(Unit)
+        } catch (e: Exception) {
+            Log.e(TAG, "deleteLoan failed", e)
             Result.failure(e)
         }
     }

@@ -35,13 +35,19 @@ object WhatsAppShareHelper {
      * Sends an itemized PERSONAL meal & expense statement DIRECTLY to member's own WhatsApp number.
      * Starts with rice pot accounting ("chaul dewa theke suru kore sob hisab") as specifically requested.
      */
+    private fun formatRate(rate: Double): String {
+        return if (rate % 1.0 == 0.0) rate.toInt().toString() else String.format(Locale.US, "%.1f", rate)
+    }
+
     fun shareMemberStatementToWhatsApp(
         context: Context,
         summary: MemberSummary,
         month: String,
         mealRate: Double,
         messName: String = "Meal Management",
-        calculationMode: String = com.example.data.model.CALCULATION_MODE_FIXED_DAILY
+        calculationMode: String = com.example.data.model.CALCULATION_MODE_FIXED_DAILY,
+        fullMealRate: Double = 0.0,
+        partialMealRate: Double = 0.0
     ) {
         val member = summary.member
         val normalizedPhone = normalizePhoneNumber(member.phone)
@@ -55,8 +61,10 @@ object WhatsAppShareHelper {
             "🤝 *হিসাবের চূড়ান্ত ফলাফল:* ৳০.০০ (আপনার খাওয়া খরচ ও জমা টাকা সম্পূর্ণ সমান, কোনো বকেয়া নেই)।"
         }
 
+        val fullStr = formatRate(fullMealRate)
+        val halfStr = formatRate(partialMealRate)
         val mealCalculationLine = if (isFixedDaily) {
-            "• সক্রিয় পদ্ধতি: ফিক্সড দৈনিক প্যাকেজ (ফুল/দুপুর+রাত ৳৪০, আংশিক ৳২৫)\n• মিল বাবদ মোট খরচ (দৈনিক স্বয়ংক্রিয় কর্তন): ৳${String.format(Locale.US, "%.2f", summary.mealCost)}"
+            "• সক্রিয় পদ্ধতি: ফিক্সড দৈনিক প্যাকেজ (ফুল/দুপুর+রাত ৳$fullStr, হাফ/আংশিক ৳$halfStr)\n• মিল বাবদ মোট খরচ (দৈনিক স্বয়ংক্রিয় কর্তন): ৳${String.format(Locale.US, "%.2f", summary.mealCost)}"
         } else {
             "• সক্রিয় পদ্ধতি: বাজারের হিসাব অনুযায়ী মিল রেট\n• মিল বাবদ খরচ (${String.format(Locale.US, "%.1f", summary.totalMeals)} মিল × ৳${String.format(Locale.US, "%.2f", mealRate)}): ৳${String.format(Locale.US, "%.2f", summary.mealCost)}"
         }
@@ -109,8 +117,8 @@ object WhatsAppShareHelper {
         eggRecord: EggRecord? = null,
         eggSummary: EggSummary? = null,
         calculationMode: String = com.example.data.model.CALCULATION_MODE_FIXED_DAILY,
-        fullMealRate: Double = 40.0,
-        partialMealRate: Double = 25.0
+        fullMealRate: Double = 0.0,
+        partialMealRate: Double = 0.0
     ) {
         val totalB = dailyMeal?.breakfastCount ?: 0.0
         val totalL = dailyMeal?.lunchCount ?: 0.0
@@ -134,8 +142,10 @@ object WhatsAppShareHelper {
             todayExpenses.joinToString("\n") { "• ${it.title}: ৳${String.format(Locale.US, "%.0f", it.amount)}" }
         }
 
+        val fullStr = formatRate(fullMealRate)
+        val halfStr = formatRate(partialMealRate)
         val calculationModeText = if (isFixedDaily) {
-            "• হিসাব পদ্ধতি: ফিক্সড দৈনিক প্যাকেজ (ফুল/দুপুর+রাত ৪০৳, সকাল+দুপুর/রাত+সকাল/শুধু দুপুর/রাত ২৫৳)\n• ⚡ আজকের মোট মেস মিল খরচ: ৳${todayTotalMealExpense.toInt()}"
+            "• হিসাব পদ্ধতি: ফিক্সড দৈনিক প্যাকেজ (ফুল/দুপুর+রাত ${fullStr}৳, সকাল+দুপুর/রাত+সকাল/শুধু দুপুর/রাত ${halfStr}৳)\n• ⚡ আজকের মোট মেস মিল খরচ: ৳${todayTotalMealExpense.toInt()}"
         } else {
             "• হিসাব পদ্ধতি: বাজারের হিসাব অনুযায়ী মিল রেট"
         }

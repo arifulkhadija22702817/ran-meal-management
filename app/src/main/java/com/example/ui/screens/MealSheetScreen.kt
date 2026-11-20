@@ -107,8 +107,8 @@ fun MealSheetScreen(
     eggRecords: List<EggRecord> = emptyList(),
     eggSummary: EggSummary? = null,
     calculationMode: String = com.example.data.model.CALCULATION_MODE_FIXED_DAILY,
-    fullMealRate: Double = 40.0,
-    partialMealRate: Double = 25.0,
+    fullMealRate: Double = 0.0,
+    partialMealRate: Double = 0.0,
     summary: MessSummary? = null,
     onUpdateMeal: (date: String, memberId: String, mealType: String, count: Double) -> Unit,
     onToggleFullDayMeal: (date: String, memberId: String, turnOn: Boolean) -> Unit,
@@ -261,25 +261,15 @@ fun MealSheetScreen(
                                     modifier = Modifier.size(20.dp)
                                 )
                                 Spacer(modifier = Modifier.width(10.dp))
-                                Column {
-                                    Text(
-                                        text = if (language == Language.BENGALI)
-                                            "পূর্বের দিনের মিল আজকের তারিখে আনতে চান?"
-                                        else
-                                            "Copy previous day's meals?",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.onPrimaryContainer
-                                    )
-                                    Text(
-                                        text = if (language == Language.BENGALI)
-                                            "১ ক্লিকেই পূর্বের দিনের ($prevDateStr) সব মিল সিলেক্ট হবে"
-                                        else
-                                            "1-click copies all meals from $prevDateStr",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
-                                    )
-                                }
+                                Text(
+                                    text = if (language == Language.BENGALI)
+                                        "পূর্বের দিনের ($prevDateStr) মিল কপি করুন"
+                                    else
+                                        "Copy meals from $prevDateStr",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                                )
                             }
                             Spacer(modifier = Modifier.width(8.dp))
                             Button(
@@ -454,21 +444,12 @@ fun MealSheetScreen(
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = if (language == Language.BENGALI)
-                                        "🔒 ২৪ ঘণ্টা অতিক্রান্ত: এই মিল শিটটি স্থায়ীভাবে লক করা হয়েছে"
+                                        "🔒 ২৪ ঘণ্টা অতিক্রান্ত — মিল শিট লক করা হয়েছে"
                                     else
-                                        "🔒 24 Hours Passed: This meal sheet is permanently locked",
+                                        "🔒 24h Passed — Meal sheet locked",
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 13.sp,
                                     color = Color(0xFF991B1B)
-                                )
-                                Spacer(modifier = Modifier.height(2.dp))
-                                Text(
-                                    text = if (language == Language.BENGALI)
-                                        "দুর্নীতি রোধ ও নিরপেক্ষ হিসাবের স্বার্থে ২৪ ঘণ্টা পর ম্যানেজার সহ কারো আর মিল এডিট করার অনুমতি নেই।"
-                                    else
-                                        "For anti-corruption security, no edits are permitted after 24h.",
-                                    fontSize = 11.5.sp,
-                                    color = Color(0xFFB91C1C)
                                 )
                             }
                         }
@@ -832,7 +813,7 @@ fun MealSheetScreen(
 
                         // Lunch: strictly ONLY 0 (বন্ধ) or 1 (ফুল পট) - NO half pot!
                         VibrantMealSelectorRow(
-                            mealName = if (language == Language.BENGALI) "☀️ দুপুর (Lunch - শুধু ১ পট বা বন্ধ)" else "☀️ Lunch (1 Pot or OFF)",
+                            mealName = if (language == Language.BENGALI) "☀️ দুপুর (Lunch)" else "☀️ Lunch",
                             currentValue = lVal,
                             language = language,
                             allowHalfPot = false,
@@ -852,7 +833,7 @@ fun MealSheetScreen(
 
                         // Dinner: strictly ONLY 0 (বন্ধ) or 1 (ফুল পট) - NO half pot!
                         VibrantMealSelectorRow(
-                            mealName = if (language == Language.BENGALI) "🌙 রাত (Dinner - শুধু ১ পট বা বন্ধ)" else "🌙 Dinner (1 Pot or OFF)",
+                            mealName = if (language == Language.BENGALI) "🌙 রাত (Dinner)" else "🌙 Dinner",
                             currentValue = dVal,
                             language = language,
                             allowHalfPot = false,

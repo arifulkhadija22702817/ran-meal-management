@@ -11,6 +11,9 @@
         "managerEmail": { "type": "string", "description": "Email address of the mess manager" },
         "currentMonth": { "type": "string", "description": "Current active billing month YYYY-MM" },
         "adminPassword": { "type": "string", "description": "Admin security password or hash" },
+        "calculationMode": { "type": "string", "enum": ["FIXED_DAILY", "BAZAAR_RATE"], "description": "Active meal cost calculation mode" },
+        "fullMealRate": { "type": "number", "description": "Manual full daily meal rate in BDT (defaults to 0.0 when unset)" },
+        "partialMealRate": { "type": "number", "description": "Manual half/partial daily meal rate in BDT (defaults to 0.0 when unset)" },
         "createdAt": { "type": "string", "format": "date-time", "description": "Creation timestamp FieldValue.serverTimestamp()" },
         "updatedAt": { "type": "string", "format": "date-time", "description": "Update timestamp FieldValue.serverTimestamp()" }
       },
@@ -94,6 +97,25 @@
         "timestamp": { "type": "string", "format": "date-time", "description": "Server timestamp" }
       },
       "required": ["messId", "action", "details", "performedBy", "timestamp"]
+    },
+    "LoanRecord": {
+      "title": "LoanRecord",
+      "description": "Admin-only private money lending and repayment tracking record",
+      "type": "object",
+      "properties": {
+        "messId": { "type": "string", "description": "Reference to parent mess" },
+        "borrowerName": { "type": "string", "description": "Name of person receiving the loan" },
+        "memberId": { "type": "string", "description": "Optional member document ID if borrower is a mess member" },
+        "borrowerPhone": { "type": "string", "description": "Optional phone number of borrower" },
+        "amount": { "type": "number", "description": "Total loaned amount in BDT (> 0)" },
+        "paidAmount": { "type": "number", "description": "Total repaid amount in BDT (>= 0 and <= amount)" },
+        "date": { "type": "string", "description": "Loan issue date YYYY-MM-DD" },
+        "note": { "type": "string", "description": "Optional loan note or repayment promise" },
+        "status": { "type": "string", "enum": ["PENDING", "PARTIAL", "PAID"], "description": "Repayment status" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Creation timestamp FieldValue.serverTimestamp()" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Update timestamp FieldValue.serverTimestamp()" }
+      },
+      "required": ["messId", "borrowerName", "amount", "paidAmount", "date", "status", "createdAt"]
     }
   },
   "firestore": {
@@ -120,6 +142,10 @@
     "/messes/{messId}/audit_logs/{logId}": {
       "schema": { "$ref": "#/entities/AuditLog" },
       "description": "Immutable manager modification audit logs"
+    },
+    "/messes/{messId}/loans/{loanId}": {
+      "schema": { "$ref": "#/entities/LoanRecord" },
+      "description": "Admin-only private money lending records"
     }
   }
 }

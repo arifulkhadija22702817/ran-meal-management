@@ -62,30 +62,85 @@ class MessCalculatorTest {
     }
 
     @Test
+    fun calculateDailyMemberCost_defaultsToZeroWhenAdminHasNotSetRates() {
+        assertEquals(0.0, MessCalculator.calculateDailyMemberCost(1.0, 1.0, 1.0), 0.001)
+        assertEquals(0.0, MessCalculator.calculateDailyMemberCost(0.0, 1.0, 1.0), 0.001)
+        assertEquals(0.0, MessCalculator.calculateDailyMemberCost(1.0, 1.0, 0.0), 0.001)
+        assertEquals(0.0, MessCalculator.calculateDailyMemberCost(0.0, 1.0, 0.0), 0.001)
+        assertEquals(0.0, MessCalculator.calculateDailyMemberCost(0.0, 0.0, 1.0), 0.001)
+        assertEquals(0.0, MessCalculator.calculateDailyMemberCost(1.0, 0.0, 1.0), 0.001)
+        assertEquals(0.0, MessCalculator.calculateDailyMemberCost(1.0, 0.0, 0.0), 0.001)
+        assertEquals(0.0, MessCalculator.calculateDailyMemberCost(0.0, 0.0, 0.0), 0.001)
+    }
+
+    @Test
     fun calculateDailyMemberCost_matchesUserExactRules() {
-        // 1. Full meal (সকাল + দুপুর + রাত) -> 40 Tk
-        assertEquals(40.0, MessCalculator.calculateDailyMemberCost(1.0, 1.0, 1.0), 0.001)
+        // 1. Full meal (সকাল + দুপুর + রাত) -> fullRate (40 Tk)
+        assertEquals(40.0, MessCalculator.calculateDailyMemberCost(1.0, 1.0, 1.0, fullRate = 40.0, partialRate = 25.0), 0.001)
 
-        // 2. দুপুর + রাত -> 40 Tk
-        assertEquals(40.0, MessCalculator.calculateDailyMemberCost(0.0, 1.0, 1.0), 0.001)
+        // 2. দুপুর + রাত -> fullRate (40 Tk)
+        assertEquals(40.0, MessCalculator.calculateDailyMemberCost(0.0, 1.0, 1.0, fullRate = 40.0, partialRate = 25.0), 0.001)
 
-        // 3. সকাল + দুপুর -> 25 Tk
-        assertEquals(25.0, MessCalculator.calculateDailyMemberCost(1.0, 1.0, 0.0), 0.001)
+        // 3. সকাল + দুপুর -> partialRate (25 Tk)
+        assertEquals(25.0, MessCalculator.calculateDailyMemberCost(1.0, 1.0, 0.0, fullRate = 40.0, partialRate = 25.0), 0.001)
 
-        // 4. রাত + সকাল -> 25 Tk
-        assertEquals(25.0, MessCalculator.calculateDailyMemberCost(1.0, 0.0, 1.0), 0.001)
+        // 4. রাত + সকাল -> partialRate (25 Tk)
+        assertEquals(25.0, MessCalculator.calculateDailyMemberCost(1.0, 0.0, 1.0, fullRate = 40.0, partialRate = 25.0), 0.001)
 
-        // 5. শুধু দুপুর -> 25 Tk
-        assertEquals(25.0, MessCalculator.calculateDailyMemberCost(0.0, 1.0, 0.0), 0.001)
+        // 5. শুধু দুপুর -> partialRate (25 Tk)
+        assertEquals(25.0, MessCalculator.calculateDailyMemberCost(0.0, 1.0, 0.0, fullRate = 40.0, partialRate = 25.0), 0.001)
 
-        // 6. শুধু রাত -> 25 Tk
-        assertEquals(25.0, MessCalculator.calculateDailyMemberCost(0.0, 0.0, 1.0), 0.001)
+        // 6. শুধু রাত -> partialRate (25 Tk)
+        assertEquals(25.0, MessCalculator.calculateDailyMemberCost(0.0, 0.0, 1.0, fullRate = 40.0, partialRate = 25.0), 0.001)
 
         // 7. শুধু সকাল -> 0 Tk (সকালের মিল অন করাতে টাকা বিয়োগ হবে না)
-        assertEquals(0.0, MessCalculator.calculateDailyMemberCost(1.0, 0.0, 0.0), 0.001)
+        assertEquals(0.0, MessCalculator.calculateDailyMemberCost(1.0, 0.0, 0.0, fullRate = 40.0, partialRate = 25.0), 0.001)
 
         // 8. সব বন্ধ (Absent) -> 0 Tk
-        assertEquals(0.0, MessCalculator.calculateDailyMemberCost(0.0, 0.0, 0.0), 0.001)
+        assertEquals(0.0, MessCalculator.calculateDailyMemberCost(0.0, 0.0, 0.0, fullRate = 40.0, partialRate = 25.0), 0.001)
+    }
+
+    @Test
+    fun calculateDailyMemberCost_supportsCustomManualRates() {
+        // Custom rates set by admin: full = 55, half = 35
+        assertEquals(55.0, MessCalculator.calculateDailyMemberCost(1.0, 1.0, 1.0, fullRate = 55.0, partialRate = 35.0), 0.001)
+        assertEquals(55.0, MessCalculator.calculateDailyMemberCost(0.0, 1.0, 1.0, fullRate = 55.0, partialRate = 35.0), 0.001)
+        assertEquals(35.0, MessCalculator.calculateDailyMemberCost(1.0, 1.0, 0.0, fullRate = 55.0, partialRate = 35.0), 0.001)
+        assertEquals(35.0, MessCalculator.calculateDailyMemberCost(1.0, 0.0, 1.0, fullRate = 55.0, partialRate = 35.0), 0.001)
+        assertEquals(35.0, MessCalculator.calculateDailyMemberCost(0.0, 1.0, 0.0, fullRate = 55.0, partialRate = 35.0), 0.001)
+        assertEquals(35.0, MessCalculator.calculateDailyMemberCost(0.0, 0.0, 1.0, fullRate = 55.0, partialRate = 35.0), 0.001)
+        assertEquals(0.0, MessCalculator.calculateDailyMemberCost(1.0, 0.0, 0.0, fullRate = 55.0, partialRate = 35.0), 0.001)
+    }
+
+    @Test
+    fun calculateSummary_fixedDailyModeDefaultsToZeroUntilRatesSet() {
+        val members = listOf(
+            Member(id = "m1", name = "Arif", potDeposits = 20.0, cashDeposits = 1000.0, active = true)
+        )
+        val meals = listOf(
+            DailyMeal(
+                id = "2026-10-01",
+                date = "2026-10-01",
+                memberMeals = mapOf("m1" to mapOf("b" to 1.0, "l" to 1.0, "d" to 1.0))
+            )
+        )
+
+        val summary = MessCalculator.calculateSummary(
+            members = members,
+            dailyMeals = meals,
+            expenses = emptyList(),
+            utilities = emptyList(),
+            monthPrefix = "2026-10",
+            calculationMode = com.example.data.model.CALCULATION_MODE_FIXED_DAILY,
+            selectedDate = "2026-10-01"
+        )
+
+        val arif = summary.memberSummaries.first()
+        assertEquals(0.0, summary.fullMealRate, 0.001)
+        assertEquals(0.0, summary.partialMealRate, 0.001)
+        assertEquals(0.0, arif.mealCost, 0.001)
+        assertEquals(0.0, summary.todayMealCost, 0.001)
+        assertEquals(1000.0, arif.netBalance, 0.001)
     }
 
     @Test
@@ -123,6 +178,8 @@ class MessCalculatorTest {
             utilities = emptyList(),
             monthPrefix = "2026-10",
             calculationMode = com.example.data.model.CALCULATION_MODE_FIXED_DAILY,
+            fullMealRate = 40.0,
+            partialMealRate = 25.0,
             selectedDate = "2026-10-01"
         )
 
@@ -143,5 +200,118 @@ class MessCalculatorTest {
         assertEquals(65.0, summary.todayMealCost, 0.01)
         // Total monthly billed meal cost: 80 + 50 = 130 Tk
         assertEquals(130.0, summary.totalMealCost, 0.01)
+    }
+
+    @Test
+    fun buildMemberFullStatement_coversAllActiveDaysAcrossMultipleMonths_fixedMode() {
+        val arif = Member(id = "m1", name = "Arif", potDeposits = 30.0, cashDeposits = 500.0, active = true)
+        val sabbir = Member(id = "m2", name = "Sabbir", potDeposits = 20.0, cashDeposits = 400.0, active = true)
+        val members = listOf(arif, sabbir)
+
+        // Span across two different months (October -> November)
+        val dailyMeals = listOf(
+            DailyMeal(
+                id = "2026-10-30",
+                date = "2026-10-30",
+                memberMeals = mapOf(
+                    "m1" to mapOf("b" to 1.0, "l" to 1.0, "d" to 1.0), // Full (40 Tk), 3 meals
+                    "m2" to mapOf("b" to 0.0, "l" to 1.0, "d" to 1.0)
+                )
+            ),
+            DailyMeal(
+                id = "2026-10-31",
+                date = "2026-10-31",
+                memberMeals = mapOf(
+                    "m1" to mapOf("b" to 0.5, "l" to 1.0, "d" to 0.0), // Half (25 Tk), 1.5 meals
+                    "m2" to mapOf("b" to 0.0, "l" to 0.0, "d" to 0.0)
+                )
+            ),
+            DailyMeal(
+                id = "2026-11-01",
+                date = "2026-11-01",
+                memberMeals = mapOf(
+                    "m1" to mapOf("b" to 1.0, "l" to 0.0, "d" to 0.0), // B-Only (0 Tk), 1 meal
+                    "m2" to mapOf("b" to 0.0, "l" to 1.0, "d" to 0.0)
+                )
+            )
+        )
+
+        val utilities = listOf(
+            Utility(id = "u1", title = "Wi-Fi", amount = 100.0, month = "2026-10"),
+            Utility(id = "u2", title = "Cook", amount = 200.0, month = "2026-11")
+        )
+
+        val statement = MessCalculator.buildMemberFullStatement(
+            member = arif,
+            allMembers = members,
+            dailyMeals = dailyMeals,
+            expenses = emptyList(),
+            utilities = utilities,
+            calculationMode = com.example.data.model.CALCULATION_MODE_FIXED_DAILY,
+            fullMealRate = 40.0,
+            partialMealRate = 25.0
+        )
+
+        assertEquals(3, statement.totalActiveDays)
+        assertEquals("2026-10-30", statement.startDate)
+        assertEquals("2026-11-01", statement.endDate)
+        assertEquals(5.5, statement.totalMeals, 0.01) // 3 + 1.5 + 1 = 5.5
+        assertEquals(5.5, statement.totalPotsConsumed, 0.01)
+        assertEquals(24.5, statement.remainingPots, 0.01) // 30 - 5.5
+        assertEquals(65.0, statement.mealCost, 0.01) // 40 + 25 + 0 = 65
+        assertEquals(150.0, statement.utilityShare, 0.01) // (100 + 200) / 2 = 150
+        assertEquals(215.0, statement.totalCost, 0.01) // 65 + 150 = 215
+        assertEquals(285.0, statement.netBalance, 0.01) // 500 - 215 = 285 refund
+        assertEquals("Full", statement.dailyLines[0].mealTypeTag)
+        assertEquals("Half", statement.dailyLines[1].mealTypeTag)
+        assertEquals("B-Only", statement.dailyLines[2].mealTypeTag)
+    }
+
+    @Test
+    fun buildMemberFullStatement_bazaarModeComputesFullPeriodRate() {
+        val arif = Member(id = "m1", name = "Arif", potDeposits = 10.0, cashDeposits = 1000.0, active = true)
+        val sabbir = Member(id = "m2", name = "Sabbir", potDeposits = 10.0, cashDeposits = 1000.0, active = true)
+        val members = listOf(arif, sabbir)
+
+        val dailyMeals = listOf(
+            DailyMeal(
+                id = "2026-10-31",
+                date = "2026-10-31",
+                memberMeals = mapOf(
+                    "m1" to mapOf("b" to 0.0, "l" to 1.0, "d" to 1.0), // 2 meals
+                    "m2" to mapOf("b" to 0.0, "l" to 1.0, "d" to 1.0)  // 2 meals
+                )
+            ),
+            DailyMeal(
+                id = "2026-11-01",
+                date = "2026-11-01",
+                memberMeals = mapOf(
+                    "m1" to mapOf("b" to 0.0, "l" to 1.0, "d" to 0.0), // 1 meal
+                    "m2" to mapOf("b" to 0.0, "l" to 1.0, "d" to 1.0)  // 2 meals
+                )
+            )
+        )
+        // Total mess meals across cycle = 7.0; Total bazaar = 700 -> Rate = 100/meal
+        val expenses = listOf(
+            Expense(id = "e1", title = "Oct Bazaar", amount = 400.0, date = "2026-10-31"),
+            Expense(id = "e2", title = "Nov Bazaar", amount = 300.0, date = "2026-11-01")
+        )
+
+        val statement = MessCalculator.buildMemberFullStatement(
+            member = arif,
+            allMembers = members,
+            dailyMeals = dailyMeals,
+            expenses = expenses,
+            utilities = emptyList(),
+            calculationMode = com.example.data.model.CALCULATION_MODE_BAZAAR_RATE,
+            fullMealRate = 0.0,
+            partialMealRate = 0.0
+        )
+
+        assertEquals(2, statement.totalActiveDays)
+        assertEquals(100.0, statement.effectiveMealRate, 0.01)
+        assertEquals(3.0, statement.totalMeals, 0.01)
+        assertEquals(300.0, statement.mealCost, 0.01)
+        assertEquals(700.0, statement.netBalance, 0.01)
     }
 }

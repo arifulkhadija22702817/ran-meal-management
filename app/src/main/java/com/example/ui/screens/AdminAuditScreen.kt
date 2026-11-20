@@ -19,16 +19,14 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AdminPanelSettings
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.Security
-import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.SwapHoriz
+import com.example.ui.components.AdminManualMealRateCard
+import com.example.ui.components.AdminPrivateLoansCard
 import com.example.ui.components.ChangeAdminPasswordDialog
 import com.example.ui.components.PasswordRequirementChecklist
 import com.example.util.AdminPasswordValidator
@@ -60,6 +58,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.model.AdminHandoverRecord
 import com.example.data.model.AuditLog
+import com.example.data.model.LoanRecord
+import com.example.data.model.Member
 import com.example.data.model.Mess
 import com.example.ui.Language
 import com.example.ui.theme.AmberSecondary
@@ -72,12 +72,18 @@ fun AdminAuditScreen(
     mess: Mess?,
     auditLogs: List<AuditLog>,
     adminHistory: List<AdminHandoverRecord> = emptyList(),
+    loans: List<LoanRecord> = emptyList(),
+    members: List<Member> = emptyList(),
     isAdmin: Boolean,
     language: Language,
     onTransferManager: (newEmail: String, note: String, onDone: (Boolean) -> Unit) -> Unit = { _, _, _ -> },
     onTransferAdmin: (newEmail: String, newUid: String) -> Unit = { _, _ -> },
     onTransferAdminWithPassword: (currentPassword: String, newEmail: String, newPassword: String?, onDone: (Boolean) -> Unit) -> Unit = { _, _, _, _ -> },
-    onChangePassword: (oldPass: String?, newPass: String, onDone: (Boolean, String) -> Unit) -> Unit = { _, _, _ -> }
+    onChangePassword: (oldPass: String?, newPass: String, onDone: (Boolean, String) -> Unit) -> Unit = { _, _, _ -> },
+    onSaveMealRates: (fullRate: Double, partialRate: Double, onDone: (Boolean, String) -> Unit) -> Unit = { _, _, _ -> },
+    onSaveLoan: (LoanRecord, onDone: (Boolean, String) -> Unit) -> Unit = { _, _ -> },
+    onRecordLoanRepayment: (LoanRecord, Double, onDone: (Boolean, String) -> Unit) -> Unit = { _, _, _ -> },
+    onDeleteLoan: (String, onDone: (Boolean, String) -> Unit) -> Unit = { _, _ -> }
 ) {
     var showTransferDialog by remember { mutableStateOf(false) }
     var showChangePasswordDialog by remember { mutableStateOf(false) }
@@ -107,11 +113,6 @@ fun AdminAuditScreen(
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold
                             )
-                            Text(
-                                text = if (language == Language.ENGLISH) "Single Active Admin Policy (Monthly Handover)" else "একক সক্রিয় ম্যানেজার সিকিউরিটি ও মাসিক হস্তান্তর",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
                         }
                         Box(
                             modifier = Modifier
@@ -129,10 +130,10 @@ fun AdminAuditScreen(
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(14.dp))
+                    Spacer(modifier = Modifier.height(12.dp))
 
                     Text(
-                        text = if (language == Language.ENGLISH) "Current Designated Manager Gmail:" else "বর্তমান দায়িত্বপ্রাপ্ত ম্যানেজারের জিমেইল:",
+                        text = if (language == Language.ENGLISH) "Current Manager Gmail:" else "বর্তমান ম্যানেজারের জিমেইল:",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -141,17 +142,6 @@ fun AdminAuditScreen(
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold,
                         color = EmeraldPrimary
-                    )
-
-                    Spacer(modifier = Modifier.height(10.dp))
-
-                    Text(
-                        text = if (language == Language.ENGLISH)
-                            "Every month when a new manager takes charge, the current manager can verify their password and securely set the new manager's Gmail."
-                        else
-                            "প্রতি মাসে নতুন ম্যানেজার দায়িত্ব নেওয়ার সময় বর্তমান অ্যাডমিন পাসওয়ার্ড দিয়ে নতুন ম্যানেজারের জিমেইল সেট করে সহজে দায়িত্ব হস্তান্তর করতে পারবেন। পূর্বের ম্যানেজারের তথ্য স্বয়ংক্রিয়ভাবে ক্লাউড থেকে আপডেট হয়ে যাবে।",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f)
                     )
 
                     Spacer(modifier = Modifier.height(14.dp))
@@ -208,62 +198,26 @@ fun AdminAuditScreen(
             }
         }
 
-        // Online Real-time Cloud Sync & Sharing Information Card (Answers user question about GitHub / Vercel / Live Updates)
-        item {
-            Card(
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f))
-            ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(
-                            modifier = Modifier
-                                .size(36.dp)
-                                .clip(CircleShape)
-                                .background(EmeraldPrimary.copy(alpha = 0.15f)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.CloudDone,
-                                contentDescription = null,
-                                tint = EmeraldPrimary,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Column {
-                            Text(
-                                text = if (language == Language.ENGLISH) "🌐 Online Real-Time Cloud Sync Guide" else "🌐 অনলাইন লাইভ ক্লাউড সিঙ্ক ও শেয়ারিং গাইড",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer
-                            )
-                            Text(
-                                text = if (language == Language.ENGLISH) "Google Firebase Firestore Live Sync" else "ভার্সেল ছাড়াই সবার ফোনে স্বয়ংক্রিয় লাইভ আপডেট",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
-                            )
-                        }
-                    }
+        // Strictly Admin-Only: Manual Meal Rate Setup & Private Money Lending (টাকা ধার)
+        if (isAdmin) {
+            item {
+                AdminManualMealRateCard(
+                    currentFullRate = mess?.fullMealRate ?: 0.0,
+                    currentPartialRate = mess?.partialMealRate ?: 0.0,
+                    language = language,
+                    onSaveRates = onSaveMealRates
+                )
+            }
 
-                    Spacer(modifier = Modifier.height(12.dp))
-
-                    Text(
-                        text = if (language == Language.ENGLISH)
-                            "1. Live Cloud Database: This app is directly connected to Google Firebase Firestore. Vercel is for websites; this is a native Android APK app.\n" +
-                            "2. Real-Time Sync on All Phones: Whenever the manager saves or updates meals, bazaar, rice, eggs, or deposits, the Firestore cloud snapshot automatically updates every border's phone instantly!\n" +
-                            "3. How to Share with Borders: Export the APK from the top-right AI Studio settings and share via WhatsApp/Google Drive. Once installed on Android phones, everyone sees live updates.\n" +
-                            "4. GitHub: You can export your source code to GitHub anytime via AI Studio export options for version control."
-                        else
-                            "১. লাইভ ক্লাউড ডাটাবেস: আপনার এই মেস অ্যাপটি সরাসরি গুগল ক্লাউডের Firebase Firestore-এর সাথে সংযুক্ত। ভার্সেল (Vercel) সাধারণত ওয়েবসাইট হোস্ট করার জন্য লাগে, কিন্তু এটি একটি পূর্ণাঙ্গ অ্যান্ড্রয়েড (APK) অ্যাপ। তাই ভার্সেলের কোনো প্রয়োজন নেই।\n\n" +
-                            "২. সবার ফোনে রিয়েলটাইম আপডেট: ম্যানেজার যখনই মিল, বাজার, চাল, ডিম বা জমা টাকা এন্ট্রি/আপডেট করবেন, সাথে সাথে ক্লাউড লিসেনারের মাধ্যমে মেসের সকল বর্ডারের ফোনে স্বয়ংক্রিয়ভাবে লাইভ আপডেট হয়ে যাবে!\n\n" +
-                            "৩. মেসের বর্ডারদের মাঝে অ্যাপ শেয়ার করার উপায়: AI Studio-র উপরের ডানপাশের সেটিংস / মেনু থেকে 'Export APK' অথবা প্রোজেক্ট ডাউনলোড করে হোয়াটসঅ্যাপ (WhatsApp) বা গুগল ড্রাইভে APK ফাইলটি শেয়ার করে দিন। সবার ফোনে ইনস্টল করলেই মেসের লাইভ ডাটা দেখতে পারবে।\n\n" +
-                            "৪. গিটহাব (GitHub): ব্যাকআপ ও সোর্স কোড সংরক্ষণের জন্য AI Studio থেকে সরাসরি 'Export to GitHub' করতে পারবেন।",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.9f),
-                        lineHeight = 20.sp
-                    )
-                }
+            item {
+                AdminPrivateLoansCard(
+                    loans = loans,
+                    members = members,
+                    language = language,
+                    onSaveLoan = onSaveLoan,
+                    onRecordRepayment = onRecordLoanRepayment,
+                    onDeleteLoan = onDeleteLoan
+                )
             }
         }
 
@@ -511,9 +465,9 @@ fun MonthlyTransferAdminDialog(
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
                     text = if (language == Language.ENGLISH)
-                        "You are authenticated as the active mess manager ($currentManagerEmail). Entering the new manager's Gmail will atomically transfer admin privileges. Your admin write access will be revoked immediately on the backend."
+                        "Active manager: $currentManagerEmail"
                     else
-                        "আপনি বর্তমানে সক্রিয় মেস ম্যানেজার ($currentManagerEmail) হিসেবে লগইন আছেন। পরবর্তী মাসের নতুন ম্যানেজারের Gmail এড্রেস দিলে তাৎক্ষণিকভাবে ক্লাউডে পূর্ণ এডমিন ক্ষমতা হস্তান্তর হবে এবং আপনার এডমিন পারমিশন বাতিল হবে।",
+                        "বর্তমান ম্যানেজার: $currentManagerEmail",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

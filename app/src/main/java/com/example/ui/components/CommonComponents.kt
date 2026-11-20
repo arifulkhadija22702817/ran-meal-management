@@ -375,24 +375,26 @@ fun NavigationTabRow(
         if (isAdmin) {
             listOf("Overview", "Daily Meals", "Bazaar", "Joma Tk", "Egg Stock", "Rice Stock", "Utilities", "Reports & Share", "Admin Log")
         } else {
-            listOf("Overview", "Daily Meals", "Bazaar", "Joma Tk", "Egg Stock", "Rice Stock", "Utilities", "Reports & Share")
+            listOf("Overview", "Daily Meals", "Bazaar", "Joma Tk", "Egg Stock", "Rice Stock", "Utilities")
         }
     } else {
         if (isAdmin) {
             listOf("ওভারভিউ", "দৈনিক মিল", "বাজার খরচ", "জমা টাকা", "ডিমের হিসাব", "চাউলের স্টক", "ইউটিলিটি", "রিপোর্ট ও শেয়ার", "অ্যাডমিন লগ")
         } else {
-            listOf("ওভারভিউ", "দৈনিক মিল", "বাজার খরচ", "জমা টাকা", "ডিমের হিসাব", "চাউলের স্টক", "ইউটিলিটি", "রিপোর্ট ও শেয়ার")
+            listOf("ওভারভিউ", "দৈনিক মিল", "বাজার খরচ", "জমা টাকা", "ডিমের হিসাব", "চাউলের স্টক", "ইউটিলিটি")
         }
     }
 
+    val safeSelectedIndex = selectedTabIndex.coerceIn(0, (tabs.size - 1).coerceAtLeast(0))
+
     ScrollableTabRow(
-        selectedTabIndex = selectedTabIndex,
+        selectedTabIndex = safeSelectedIndex,
         edgePadding = 12.dp,
         containerColor = MaterialTheme.colorScheme.surface
     ) {
         tabs.forEachIndexed { index, title ->
             Tab(
-                selected = selectedTabIndex == index,
+                selected = safeSelectedIndex == index,
                 onClick = { onTabSelected(index) },
                 text = {
                     Text(

@@ -27,6 +27,7 @@ import androidx.compose.material.icons.filled.ElectricBolt
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.Receipt
 import androidx.compose.material.icons.filled.Restaurant
 import androidx.compose.material.icons.filled.Restore
@@ -70,10 +71,15 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.model.CALCULATION_MODE_BAZAAR_RATE
 import com.example.data.model.CALCULATION_MODE_FIXED_DAILY
+import com.example.data.model.DailyMeal
 import com.example.data.model.EggSummary
+import com.example.data.model.Expense
+import com.example.data.model.Member
 import com.example.data.model.MessBackup
 import com.example.data.model.MessSummary
+import com.example.data.model.Utility
 import com.example.ui.Language
+import com.example.ui.components.MemberPdfStatementDialog
 import com.example.ui.components.StatCard
 import com.example.ui.theme.AmberSecondary
 import com.example.ui.theme.EmeraldPrimary
@@ -89,6 +95,11 @@ fun DashboardScreen(
     summary: MessSummary,
     eggSummary: EggSummary? = null,
     backups: List<MessBackup> = emptyList(),
+    members: List<Member> = emptyList(),
+    dailyMeals: List<DailyMeal> = emptyList(),
+    expenses: List<Expense> = emptyList(),
+    utilities: List<Utility> = emptyList(),
+    currentUserDisplayName: String? = null,
     currentMonth: String = "",
     messName: String = "",
     language: Language,
@@ -97,12 +108,15 @@ fun DashboardScreen(
     onNavigateToReports: () -> Unit,
     onNavigateToEggStock: (() -> Unit)? = null,
     onNavigateToJomaTk: (() -> Unit)? = null,
+    onNavigateToAdminPanel: (() -> Unit)? = null,
     onToggleCalculationMode: ((String) -> Unit)? = null,
     onResetData: ((password: String, label: String, onComplete: (Boolean, String) -> Unit) -> Unit)? = null,
     onRestoreBackup: ((backupId: String, onComplete: (Boolean, String) -> Unit) -> Unit)? = null,
     onCreateBackup: ((label: String, onComplete: (Boolean, String) -> Unit) -> Unit)? = null
 ) {
     var showUnauthorizedDialog by remember { mutableStateOf(false) }
+    var showMemberPdfDialog by remember { mutableStateOf(false) }
+    var pdfTargetMember by remember { mutableStateOf<Member?>(null) }
 
     // Danger Zone 2-step Reset Dialog States
     var showResetStep1Dialog by remember { mutableStateOf(false) }
@@ -119,6 +133,23 @@ fun DashboardScreen(
     var manualBackupLabelInput by remember { mutableStateOf("") }
 
     val isFixedDaily = summary.calculationMode == CALCULATION_MODE_FIXED_DAILY
+
+    if (showMemberPdfDialog) {
+        MemberPdfStatementDialog(
+            initialMember = pdfTargetMember,
+            members = members,
+            dailyMeals = dailyMeals,
+            expenses = expenses,
+            utilities = utilities,
+            messName = messName,
+            calculationMode = summary.calculationMode,
+            fullMealRate = summary.fullMealRate,
+            partialMealRate = summary.partialMealRate,
+            currentUserDisplayName = currentUserDisplayName,
+            language = language,
+            onDismiss = { showMemberPdfDialog = false }
+        )
+    }
 
     if (showUnauthorizedDialog) {
         AlertDialog(
@@ -167,6 +198,10 @@ fun DashboardScreen(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
+                    val fullRateStr = com.example.ui.components.formatCurrencyRate(summary.fullMealRate)
+                    val halfRateStr = com.example.ui.components.formatCurrencyRate(summary.partialMealRate)
+                    val ratesUnset = summary.fullMealRate == 0.0 && summary.partialMealRate == 0.0
+
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
@@ -200,7 +235,10 @@ fun DashboardScreen(
                                 )
                                 Text(
                                     text = if (isFixedDaily) {
-                                        if (language == Language.BENGALI) "১. ফিক্সড দৈনিক প্যাকেজ (৪০৳/২৫৳)" else "1. Fixed Daily Package (40৳/25৳)"
+                                        if (language == Language.BENGALI)
+                                            "১. ফিক্সড দৈনিক প্যাকেজ (${fullRateStr}৳/${halfRateStr}৳)"
+                                        else
+                                            "1. Fixed Daily Package (${fullRateStr}৳/${halfRateStr}৳)"
                                     } else {
                                         if (language == Language.BENGALI) "২. বাজারের হিসাব অনুযায়ী মিল রেট" else "2. Bazaar Dynamic Rate"
                                     },
@@ -229,56 +267,29 @@ fun DashboardScreen(
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(10.dp))
-
-                    // Mode rule explanation card
-                    Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = Color.White.copy(alpha = 0.85f),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(modifier = Modifier.padding(10.dp)) {
-                            if (isFixedDaily) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(
-                                        imageVector = Icons.Default.ElectricBolt,
-                                        contentDescription = null,
-                                        tint = Color(0xFFF59E0B),
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text(
-                                        text = if (language == Language.BENGALI)
-                                            "সক্রিয় নিয়ম: ফুল মিল (সকাল+দুপুর+রাত) বা দুপুর+রাত অন থাকলে দৈনিক ৪০৳ কর্তন। সকাল+দুপুর বা রাত+সকাল বা শুধু দুপুর/রাতে অন থাকলে ২৫৳ কর্তন। হিসাব মুহূর্তেই স্বয়ংক্রিয়ভাবে আপডেট হয়।"
-                                        else
-                                            "Active Rule: Full meal (B+L+D) or Lunch+Dinner = 40৳/day. Breakfast+Lunch, Dinner+Breakfast, or Single meal = 25৳/day. All instant balances auto-update.",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        fontSize = 11.5.sp,
-                                        color = Color(0xFF1E293B),
-                                        lineHeight = 16.sp
-                                    )
-                                }
-                            } else {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(
-                                        imageVector = Icons.Default.ElectricBolt,
-                                        contentDescription = null,
-                                        tint = Color(0xFF10B981),
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text(
-                                        text = if (language == Language.BENGALI)
-                                            "সক্রিয় নিয়ম: চলতি মাসের মোট বাজার খরচকে মোট খাওয়া মিল দিয়ে ভাগ করে প্রতি মিলের রেট নির্ধারণ করা হয়।"
-                                        else
-                                            "Active Rule: Dynamic meal rate calculated as Total Bazaar Cost ÷ Total Mess Meals consumed.",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        fontSize = 11.5.sp,
-                                        color = Color(0xFF1E293B),
-                                        lineHeight = 16.sp
-                                    )
-                                }
-                            }
+                    if (isFixedDaily && isAdmin && onNavigateToAdminPanel != null) {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        TextButton(
+                            onClick = onNavigateToAdminPanel,
+                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
+                            modifier = Modifier.testTag("dashboard_edit_meal_rate_btn")
+                        ) {
+                            Text(
+                                text = if (ratesUnset) {
+                                    if (language == Language.BENGALI)
+                                        "⚙️ অ্যাডমিন প্যানেল থেকে মিল রেট সেট করুন →"
+                                    else
+                                        "⚙️ Set meal rates in Admin Panel →"
+                                } else {
+                                    if (language == Language.BENGALI)
+                                        "⚙️ ফুল/হাফ মিল রেট পরিবর্তন করুন →"
+                                    else
+                                        "⚙️ Edit Full/Half rates →"
+                                },
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color(0xFF1D4ED8)
+                            )
                         }
                     }
                 }
@@ -287,6 +298,8 @@ fun DashboardScreen(
 
         // High-level banner adapting to current mode
         item {
+            val fullBannerStr = com.example.ui.components.formatCurrencyRate(summary.fullMealRate)
+            val halfBannerStr = com.example.ui.components.formatCurrencyRate(summary.partialMealRate)
             Card(
                 shape = RoundedCornerShape(16.dp),
                 colors = CardDefaults.cardColors(
@@ -307,13 +320,13 @@ fun DashboardScreen(
                     Row(verticalAlignment = Alignment.Bottom) {
                         if (isFixedDaily) {
                             Text(
-                                text = "৳ ৪০ / ৳ ২৫",
+                                text = "৳ $fullBannerStr / ৳ $halfBannerStr",
                                 style = MaterialTheme.typography.headlineMedium,
                                 fontWeight = FontWeight.ExtraBold,
                                 color = Color.White
                             )
                             Text(
-                                text = if (language == Language.ENGLISH) " (Full / Partial)" else " (ফুল / আংশিক)",
+                                text = if (language == Language.ENGLISH) " (Full / Half)" else " (ফুল / হাফ)",
                                 style = MaterialTheme.typography.titleSmall,
                                 color = Color.White.copy(alpha = 0.85f),
                                 modifier = Modifier.padding(bottom = 4.dp, start = 6.dp)
@@ -542,13 +555,36 @@ fun DashboardScreen(
                     )
                 }
                 Button(
-                    onClick = onNavigateToReports,
-                    modifier = Modifier.weight(1f).height(48.dp),
+                    onClick = {
+                        if (isAdmin) {
+                            onNavigateToReports()
+                        } else {
+                            pdfTargetMember = null
+                            showMemberPdfDialog = true
+                        }
+                    },
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .testTag(if (isAdmin) "open_reports_button" else "open_member_pdf_button"),
                     shape = RoundedCornerShape(12.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)
                 ) {
+                    if (!isAdmin) {
+                        Icon(
+                            imageVector = Icons.Default.PictureAsPdf,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                    }
                     Text(
-                        text = if (language == Language.ENGLISH) "Monthly Statement" else "মাসের হিসাবপত্র",
+                        text = if (isAdmin) {
+                            if (language == Language.ENGLISH) "Monthly Statement" else "মাসের হিসাবপত্র"
+                        } else {
+                            if (language == Language.ENGLISH) "My Full PDF" else "আমার হিসাব (PDF)"
+                        },
                         color = MaterialTheme.colorScheme.onSecondaryContainer,
                         fontWeight = FontWeight.Bold,
                         fontSize = 13.sp
@@ -600,25 +636,50 @@ fun DashboardScreen(
                         )
                     }
 
-                    // Net status badge
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(
-                                if (memSummary.netBalance >= 0) PositiveGreen.copy(alpha = 0.15f)
-                                else MaterialTheme.colorScheme.error.copy(alpha = 0.15f)
-                            )
-                            .padding(horizontal = 10.dp, vertical = 6.dp)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        Text(
-                            text = if (memSummary.netBalance >= 0)
-                                "+৳${String.format(Locale.US, "%.0f", memSummary.netBalance)} (${if (language == Language.ENGLISH) "Refund" else "ফেরত"})"
-                            else
-                                "-৳${String.format(Locale.US, "%.0f", -memSummary.netBalance)} (${if (language == Language.ENGLISH) "Due" else "বকেয়া"})",
-                            color = if (memSummary.netBalance >= 0) PositiveGreen else MaterialTheme.colorScheme.error,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 12.sp
-                        )
+                        // Net status badge
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(
+                                    if (memSummary.netBalance >= 0) PositiveGreen.copy(alpha = 0.15f)
+                                    else MaterialTheme.colorScheme.error.copy(alpha = 0.15f)
+                                )
+                                .padding(horizontal = 10.dp, vertical = 6.dp)
+                        ) {
+                            Text(
+                                text = if (memSummary.netBalance >= 0)
+                                    "+৳${String.format(Locale.US, "%.0f", memSummary.netBalance)} (${if (language == Language.ENGLISH) "Refund" else "ফেরত"})"
+                                else
+                                    "-৳${String.format(Locale.US, "%.0f", -memSummary.netBalance)} (${if (language == Language.ENGLISH) "Due" else "বকেয়া"})",
+                                color = if (memSummary.netBalance >= 0) PositiveGreen else MaterialTheme.colorScheme.error,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 12.sp
+                            )
+                        }
+
+                        IconButton(
+                            onClick = {
+                                pdfTargetMember = memSummary.member
+                                showMemberPdfDialog = true
+                            },
+                            modifier = Modifier
+                                .size(48.dp)
+                                .testTag("download_member_pdf_${memSummary.member.id}")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.PictureAsPdf,
+                                contentDescription = if (language == Language.ENGLISH)
+                                    "Download full statement PDF for ${memSummary.member.name}"
+                                else
+                                    "${memSummary.member.name}-এর সম্পূর্ণ হিসাব PDF ডাউনলোড",
+                                tint = EmeraldPrimary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
                     }
                 }
             }
@@ -655,18 +716,10 @@ fun DashboardScreen(
                             }
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = if (language == Language.ENGLISH) "Manager Danger Zone & Backups" else "ম্যানেজার ডাটা নিয়ন্ত্রণ ও অটো-ব্যাকআপ",
+                                    text = if (language == Language.ENGLISH) "Manager Danger Zone & Backups" else "ম্যানেজার ডাটা রিসেট ও ব্যাকআপ",
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold,
                                     color = DangerCrimson
-                                )
-                                Text(
-                                    text = if (language == Language.ENGLISH)
-                                        "Safe data reset with guaranteed automated cloud snapshot backup"
-                                    else
-                                        "নিরাপদ ডাটা রিসেট এবং ক্লাউড ব্যাকআপ সংরক্ষণ ও রিস্টোর ব্যবস্থা",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
                                 )
                             }
                         }

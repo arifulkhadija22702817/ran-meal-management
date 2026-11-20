@@ -39,7 +39,7 @@ beforeEach(async () => {
   }
 });
 
-test("Unauthenticated user: can read mess but CANNOT write", async () => {
+test("Unauthenticated user: CANNOT read or write mess", async () => {
   // Seed mess
   await testEnv.withSecurityRulesDisabled(async (context) => {
     await context.firestore().collection("messes").doc(MESS_ID).set({
@@ -47,24 +47,27 @@ test("Unauthenticated user: can read mess but CANNOT write", async () => {
       currency: "BDT",
       managerUid: MANAGER_UID,
       managerEmail: "manager@test.com",
-      createdAt: new Date(),
+      createdAt: new Date(Date.now() - 1000),
     });
   });
 
   const unauthDb = testEnv.unauthenticatedContext().firestore();
-  await assertSucceeds(unauthDb.collection("messes").doc(MESS_ID).get());
+  await assertFails(unauthDb.collection("messes").doc(MESS_ID).get());
   await assertFails(unauthDb.collection("messes").doc(MESS_ID).set({ name: "Hacker Mess" }));
 });
 
 test("Authenticated manager: can create a mess", async () => {
-  const managerDb = testEnv.authenticatedContext(MANAGER_UID).firestore();
+  const managerDb = testEnv.authenticatedContext(MANAGER_UID, {
+    email: "manager@test.com",
+    email_verified: true,
+  }).firestore();
   await assertSucceeds(
     managerDb.collection("messes").doc(MESS_ID).set({
       name: "Dhaka Student Mess",
       currency: "BDT",
       managerUid: MANAGER_UID,
       managerEmail: "manager@test.com",
-      createdAt: new Date(),
+      createdAt: new Date(Date.now() - 1000),
     })
   );
 });
@@ -146,14 +149,17 @@ test("Audit logs: are immutable (cannot be updated or deleted)", async () => {
     });
   });
 
-  const managerDb = testEnv.authenticatedContext(MANAGER_UID).firestore();
+  const managerDb = testEnv.authenticatedContext(MANAGER_UID, {
+    email: "manager@test.com",
+    email_verified: true,
+  }).firestore();
   await assertSucceeds(
     managerDb.collection("messes").doc(MESS_ID).collection("audit_logs").doc("log_1").set({
       messId: MESS_ID,
       action: "EDIT_MEAL",
       details: "Changed breakfast count",
       performedBy: "manager@test.com",
-      timestamp: new Date(),
+      timestamp: new Date(Date.now() - 1000),
     })
   );
 
@@ -168,14 +174,14 @@ test("Audit logs: are immutable (cannot be updated or deleted)", async () => {
   );
 });
 
-test("Member / Unauthenticated: can READ daily meals and egg records but CANNOT write or edit them", async () => {
+test("Signed-in member can READ daily meals & eggs but CANNOT write; Unauthenticated CANNOT read", async () => {
   await testEnv.withSecurityRulesDisabled(async (context) => {
     await context.firestore().collection("messes").doc(MESS_ID).set({
       name: "Dhaka Student Mess",
       currency: "BDT",
       managerUid: MANAGER_UID,
       managerEmail: "manager@test.com",
-      createdAt: new Date(),
+      createdAt: new Date(Date.now() - 5000),
     });
     await context.firestore().collection("messes").doc(MESS_ID).collection("daily_meals").doc("2026-10-30").set({
       messId: MESS_ID,
@@ -186,7 +192,7 @@ test("Member / Unauthenticated: can READ daily meals and egg records but CANNOT 
       memberMeals: {
         mem_1: { b: 1.0, l: 1.0, d: 1.0 }
       },
-      createdAt: new Date(),
+      createdAt: new Date(Date.now() - 5000),
     });
     await context.firestore().collection("messes").doc(MESS_ID).collection("egg_records").doc("egg_1").set({
       messId: MESS_ID,
@@ -196,14 +202,23 @@ test("Member / Unauthenticated: can READ daily meals and egg records but CANNOT 
       damagedCount: 2,
       cost: 600,
       notes: "Morning bazaar",
-      createdAt: new Date(),
+      createdAt: new Date(Date.now() - 5000),
     });
   });
 
+  const memberDb = testEnv.authenticatedContext(MEMBER_UID, {
+    email: "member@test.com",
+    email_verified: true,
+  }).firestore();
   const unauthDb = testEnv.unauthenticatedContext().firestore();
-  // Can read
-  await assertSucceeds(unauthDb.collection("messes").doc(MESS_ID).collection("daily_meals").doc("2026-10-30").get());
-  await assertSucceeds(unauthDb.collection("messes").doc(MESS_ID).collection("egg_records").doc("egg_1").get());
+
+  // Signed-in member can read
+  await assertSucceeds(memberDb.collection("messes").doc(MESS_ID).collection("daily_meals").doc("2026-10-30").get());
+  await assertSucceeds(memberDb.collection("messes").doc(MESS_ID).collection("egg_records").doc("egg_1").get());
+
+  // Unauthenticated cannot read
+  await assertFails(unauthDb.collection("messes").doc(MESS_ID).collection("daily_meals").doc("2026-10-30").get());
+  await assertFails(unauthDb.collection("messes").doc(MESS_ID).collection("egg_records").doc("egg_1").get());
 
   // But CANNOT write daily meals
   await assertFails(
@@ -259,5 +274,123 @@ test("Manager: can create, update, and delete egg records", async () => {
 
   await assertSucceeds(
     managerDb.collection("messes").doc(MESS_ID).collection("egg_records").doc("egg_1").delete()
+  );
+});
+
+test("Loans: strictly ADMIN-ONLY read/list/create/update/delete; members & unauth DENIED", async () => {
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    await context.firestore().collection("messes").doc(MESS_ID).set({
+      name: "Dhaka Student Mess",
+      currency: "BDT",
+      managerUid: MANAGER_UID,
+      managerEmail: "manager@test.com",
+      fullMealRate: 0,
+      partialMealRate: 0,
+      createdAt: new Date(Date.now() - 5000),
+    });
+  });
+
+  const managerDb = testEnv.authenticatedContext(MANAGER_UID).firestore();
+  const memberDb = testEnv.authenticatedContext(MEMBER_UID).firestore();
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+  const created = new Date(Date.now() - 1000);
+
+  // Manager can create a loan
+  await assertSucceeds(
+    managerDb.collection("messes").doc(MESS_ID).collection("loans").doc("loan_1").set({
+      messId: MESS_ID,
+      borrowerName: "Rafiq",
+      memberId: "mem_1",
+      borrowerPhone: "01700000000",
+      amount: 1500,
+      paidAmount: 0,
+      date: "2026-11-20",
+      note: "Emergency need",
+      status: "PENDING",
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+
+  // Manager can read & list loans
+  await assertSucceeds(managerDb.collection("messes").doc(MESS_ID).collection("loans").doc("loan_1").get());
+  await assertSucceeds(managerDb.collection("messes").doc(MESS_ID).collection("loans").get());
+
+  // Regular member CANNOT read, list, create, update, or delete loans
+  await assertFails(memberDb.collection("messes").doc(MESS_ID).collection("loans").doc("loan_1").get());
+  await assertFails(memberDb.collection("messes").doc(MESS_ID).collection("loans").get());
+  await assertFails(
+    memberDb.collection("messes").doc(MESS_ID).collection("loans").doc("loan_2").set({
+      messId: MESS_ID,
+      borrowerName: "Rafiq",
+      amount: 500,
+      paidAmount: 0,
+      date: "2026-11-20",
+      status: "PENDING",
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+  await assertFails(
+    memberDb.collection("messes").doc(MESS_ID).collection("loans").doc("loan_1").update({ paidAmount: 500, status: "PARTIAL" })
+  );
+  await assertFails(memberDb.collection("messes").doc(MESS_ID).collection("loans").doc("loan_1").delete());
+
+  // Unauthenticated CANNOT read or write loans
+  await assertFails(unauthDb.collection("messes").doc(MESS_ID).collection("loans").doc("loan_1").get());
+  await assertFails(unauthDb.collection("messes").doc(MESS_ID).collection("loans").get());
+
+  // Manager can record repayment update (keeping createdAt immutable)
+  await assertSucceeds(
+    managerDb.collection("messes").doc(MESS_ID).collection("loans").doc("loan_1").update({
+      paidAmount: 500,
+      status: "PARTIAL",
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+
+  // Reject ghost field or overpayment > amount
+  await assertFails(
+    managerDb.collection("messes").doc(MESS_ID).collection("loans").doc("loan_1").update({
+      paidAmount: 2000,
+      status: "PAID",
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+
+  // Manager can delete loan
+  await assertSucceeds(managerDb.collection("messes").doc(MESS_ID).collection("loans").doc("loan_1").delete());
+});
+
+test("Manager: can manually update fullMealRate and partialMealRate; member cannot", async () => {
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    await context.firestore().collection("messes").doc(MESS_ID).set({
+      name: "Dhaka Student Mess",
+      currency: "BDT",
+      managerUid: MANAGER_UID,
+      managerEmail: "manager@test.com",
+      fullMealRate: 0,
+      partialMealRate: 0,
+      createdAt: new Date(Date.now() - 5000),
+    });
+  });
+
+  const managerDb = testEnv.authenticatedContext(MANAGER_UID).firestore();
+  const memberDb = testEnv.authenticatedContext(MEMBER_UID).firestore();
+
+  await assertSucceeds(
+    managerDb.collection("messes").doc(MESS_ID).update({
+      fullMealRate: 40,
+      partialMealRate: 25,
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+
+  await assertFails(
+    memberDb.collection("messes").doc(MESS_ID).update({
+      fullMealRate: 10,
+      partialMealRate: 5,
+      updatedAt: new Date(Date.now() - 500),
+    })
   );
 });

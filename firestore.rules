@@ -151,6 +151,20 @@ service cloud.firestore {
              (!('transferredAt' in data) || data.transferredAt is timestamp);
     }
 
+    function isValidLoan(data) {
+      return data.messId is string && isValidId(data.messId) &&
+             data.borrowerName is string && data.borrowerName.size() >= 1 && data.borrowerName.size() <= 80 &&
+             (!('memberId' in data) || (data.memberId is string && data.memberId.size() <= 128)) &&
+             (!('borrowerPhone' in data) || (data.borrowerPhone is string && data.borrowerPhone.size() <= 30)) &&
+             data.amount is number && data.amount > 0 &&
+             data.paidAmount is number && data.paidAmount >= 0 && data.paidAmount <= data.amount &&
+             data.date is string && data.date.size() >= 8 && data.date.size() <= 12 &&
+             (!('note' in data) || (data.note is string && data.note.size() <= 300)) &&
+             data.status is string && data.status in ['PENDING', 'PARTIAL', 'PAID'] &&
+             (!('createdAt' in data) || data.createdAt is timestamp) &&
+             (!('updatedAt' in data) || data.updatedAt is timestamp);
+    }
+
     // -------------------------------------------------------------
     // User Profiles Collection (Private, Non-Scrapable)
     // -------------------------------------------------------------
@@ -289,6 +303,25 @@ service cloud.firestore {
                          incoming().messId == messId &&
                          isValidAdminHistory(incoming());
         allow update, delete: if false;
+      }
+
+      // Admin-Only Private Money Lending / Loan Records (strictly invisible to normal members)
+      match /loans/{loanId} {
+        allow get: if isValidId(loanId) && isCurrentMessManager(messId);
+        allow list: if isCurrentMessManager(messId);
+        allow create: if isValidId(loanId) &&
+                         incoming().messId == messId &&
+                         incoming().keys().hasAll(['messId', 'borrowerName', 'amount', 'paidAmount', 'date', 'status']) &&
+                         incoming().keys().hasOnly(['messId', 'borrowerName', 'memberId', 'borrowerPhone', 'amount', 'paidAmount', 'date', 'note', 'status', 'createdAt', 'updatedAt']) &&
+                         isValidLoan(incoming()) &&
+                         isCurrentMessManager(messId);
+        allow update: if isValidId(loanId) &&
+                         isValidLoan(incoming()) &&
+                         incoming().messId == existing().messId &&
+                         (!('createdAt' in existing()) || incoming().createdAt == existing().createdAt) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['borrowerName', 'memberId', 'borrowerPhone', 'amount', 'paidAmount', 'date', 'note', 'status', 'updatedAt']) &&
+                         isCurrentMessManager(messId);
+        allow delete: if isValidId(loanId) && isCurrentMessManager(messId);
       }
     }
   }

@@ -96,43 +96,6 @@ fun JomaTkScreen(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // Prominent Read-Only Banner for non-admin members
-        if (!isAdmin) {
-            item {
-                Card(
-                    shape = RoundedCornerShape(12.dp),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.5f)
-                    ),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.4f))
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Lock,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.secondary,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Text(
-                            text = if (language == Language.BENGALI)
-                                "🔒 ইউজার ভিউ মোড: সাধারণ সদস্য হিসেবে আপনি জমা টাকা ও ব্যালেন্স শুধুমাত্র দেখতে পারবেন। জমা টাকা যোগ বা আপডেট করার ক্ষমতা শুধুমাত্র মেস ম্যানেজারের।"
-                            else
-                                "🔒 Viewer Mode: As a member, cash deposits and balances are read-only. Only the mess manager can record or update deposits.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSecondaryContainer,
-                            fontWeight = FontWeight.Medium
-                        )
-                    }
-                }
-            }
-        }
-
         // High-level Financial Fund Summary Card
         item {
             Card(
@@ -240,17 +203,9 @@ fun JomaTkScreen(
             ) {
                 Column {
                     Text(
-                        text = if (language == Language.BENGALI) "সদস্যদের জমা টাকা ও খরচের লাইভ হিসাব" else "Members Deposit & Balance Status",
+                        text = if (language == Language.BENGALI) "সদস্যদের জমা টাকা ও ব্যালেন্স" else "Members Deposit & Balance",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        text = if (language == Language.BENGALI)
-                            "মিল রেট ও বিলের সাথে স্বয়ংক্রিয়ভাবে হিসাব সমন্বয় হয়"
-                        else
-                            "Auto-calculated with meal rate & shared utilities",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }

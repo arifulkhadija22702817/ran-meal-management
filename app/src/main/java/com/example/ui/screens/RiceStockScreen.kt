@@ -73,43 +73,6 @@ fun RiceStockScreen(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // Prominent Read-Only Banner for non-admin members
-        if (!isAdmin) {
-            item {
-                Card(
-                    shape = RoundedCornerShape(12.dp),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.5f)
-                    ),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.4f))
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Lock,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.secondary,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Text(
-                            text = if (language == Language.BENGALI)
-                                "🔒 ইউজার ভিউ মোড: সাধারণ সদস্য হিসেবে আপনি চাউলের হিসাব শুধুমাত্র দেখতে পারবেন। সদস্যদের চাউলের পট জমা আপডেট করার ক্ষমতা শুধুমাত্র অ্যাডমিনের।"
-                            else
-                                "🔒 Viewer Mode: As a member, rice deposits are read-only. Only the mess manager can update pot deposits.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSecondaryContainer,
-                            fontWeight = FontWeight.Medium
-                        )
-                    }
-                }
-            }
-        }
-
         // High-level Pot Summary Card
         item {
             Card(
@@ -127,12 +90,6 @@ fun RiceStockScreen(
                                 text = if (language == Language.ENGLISH) "Total Mess Rice Inventory" else "মেসের সার্বিক চাউলের হিসাব",
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold
-                            )
-                            Spacer(modifier = Modifier.height(2.dp))
-                            Text(
-                                text = if (language == Language.ENGLISH) "Measured in standard pots (কৌটা / পট)" else "স্ট্যান্ডার্ড পট বা কৌটা ভিত্তিক হিসাব",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                         Box(

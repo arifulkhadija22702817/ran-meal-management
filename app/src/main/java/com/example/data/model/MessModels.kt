@@ -18,8 +18,8 @@ data class Mess(
     val currentMonth: String = "",
     val adminPassword: String = "",
     val calculationMode: String = CALCULATION_MODE_FIXED_DAILY, // "FIXED_DAILY" or "BAZAAR_RATE"
-    val fullMealRate: Double = 40.0,    // Full (B+L+D) or (L+D)
-    val partialMealRate: Double = 25.0, // (B+L) or (D+B) or Only Lunch or Only Dinner
+    val fullMealRate: Double = 0.0,    // Full (B+L+D) or (L+D), defaults to 0 until set by admin
+    val partialMealRate: Double = 0.0, // (B+L) or (D+B) or Only Lunch or Only Dinner, defaults to 0 until set by admin
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null,
     @ServerTimestamp val managerAssignedAt: Timestamp? = null
@@ -139,8 +139,8 @@ data class MessSummary(
     val remainingMessPots: Double,
     val memberSummaries: List<MemberSummary>,
     val calculationMode: String = CALCULATION_MODE_FIXED_DAILY,
-    val fullMealRate: Double = 40.0,
-    val partialMealRate: Double = 25.0,
+    val fullMealRate: Double = 0.0,
+    val partialMealRate: Double = 0.0,
     val totalMealCost: Double = 0.0,
     val todayMealCost: Double = 0.0
 )
@@ -185,4 +185,26 @@ data class AuthorizedMember(
     @ServerTimestamp val updatedAt: Timestamp? = null
 )
 
+const val LOAN_STATUS_PENDING = "PENDING"
+const val LOAN_STATUS_PARTIAL = "PARTIAL"
+const val LOAN_STATUS_PAID = "PAID"
 
+@androidx.annotation.Keep
+@IgnoreExtraProperties
+data class LoanRecord(
+    @DocumentId val id: String = "",
+    val messId: String = "",
+    val borrowerName: String = "",
+    val memberId: String = "",
+    val borrowerPhone: String = "",
+    val amount: Double = 0.0,
+    val paidAmount: Double = 0.0,
+    val date: String = "",
+    val note: String = "",
+    val status: String = LOAN_STATUS_PENDING,
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+) {
+    val remainingAmount: Double
+        get() = (amount - paidAmount).coerceAtLeast(0.0)
+}

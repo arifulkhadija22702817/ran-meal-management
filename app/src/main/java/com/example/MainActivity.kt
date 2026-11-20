@@ -220,6 +220,7 @@ fun MainAppContent(
     val eggSummary by viewModel.eggSummaryState.collectAsState()
     val auditLogs by viewModel.auditLogsState.collectAsState()
     val adminHistory by viewModel.adminHistoryState.collectAsState()
+    val loans by viewModel.loansState.collectAsState()
     val summary by viewModel.summaryState.collectAsState()
     val backups by viewModel.backupsState.collectAsState()
 
@@ -230,6 +231,12 @@ fun MainAppContent(
 
     val isAdmin by viewModel.isUserAdminFlow.collectAsState()
     val available45Dates = remember(selectedDate) { viewModel.getAvailable45Dates() }
+
+    LaunchedEffect(isAdmin) {
+        if (!isAdmin && selectedTabIndex >= 7) {
+            selectedTabIndex = 0
+        }
+    }
 
     val currentAuthUser = Firebase.auth.currentUser
     val currentEmail = currentAuthUser?.email?.trim()?.lowercase() ?: ""
@@ -450,9 +457,9 @@ fun MainAppContent(
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
                                 text = if (language == Language.BENGALI)
-                                    "আপনি মেসের নিবন্ধিত অ্যাডমিন। পূর্ণ নিয়ন্ত্রণ পেতে অ্যাডমিন পাসওয়ার্ড দিয়ে আনলক করুন।"
+                                    "অ্যাডমিন পাসওয়ার্ড দিয়ে আনলক করুন"
                                 else
-                                    "You are the registered manager. Unlock with your admin password.",
+                                    "Unlock with your admin password",
                                 style = MaterialTheme.typography.bodySmall,
                                 fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.onSurface
@@ -485,14 +492,20 @@ fun MainAppContent(
                         summary = summary,
                         eggSummary = eggSummary,
                         backups = backups,
+                        members = members,
+                        dailyMeals = dailyMeals,
+                        expenses = expenses,
+                        utilities = utilities,
+                        currentUserDisplayName = currentAuthUser?.displayName,
                         currentMonth = currentMonth,
                         messName = mess?.name ?: "Meal Management",
                         language = language,
                         isAdmin = isAdmin,
                         onNavigateToMealSheet = { selectedTabIndex = 1 },
-                        onNavigateToReports = { selectedTabIndex = 7 },
+                        onNavigateToReports = { if (isAdmin) selectedTabIndex = 7 },
                         onNavigateToEggStock = { selectedTabIndex = 4 },
                         onNavigateToJomaTk = { selectedTabIndex = 3 },
+                        onNavigateToAdminPanel = { if (isAdmin) selectedTabIndex = 8 },
                         onToggleCalculationMode = { viewModel.setCalculationMode(it) },
                         onResetData = { pwd, label, onDone ->
                             viewModel.resetMessData(pwd, label, onDone)
@@ -571,35 +584,53 @@ fun MainAppContent(
                         onSaveUtility = { viewModel.saveUtility(it) },
                         onDeleteUtility = { id, title -> viewModel.deleteUtility(id, title) }
                     )
-                    7 -> ReportsScreen(
-                        messName = mess?.name ?: "Meal Management",
-                        currentMonth = currentMonth,
-                        summary = summary,
-                        utilities = utilities,
-                        eggSummary = eggSummary,
-                        isAdmin = isAdmin,
-                        language = language,
-                        onUpdateMember = { viewModel.saveMember(it) }
-                    )
-                    8 -> AdminAuditScreen(
-                        mess = mess,
-                        auditLogs = auditLogs,
-                        adminHistory = adminHistory,
-                        isAdmin = isAdmin,
-                        language = language,
-                        onTransferManager = { newEmail, note, onDone ->
-                            viewModel.transferManager(newEmail = newEmail, targetUid = null, note = note, onDone = onDone)
-                        },
-                        onTransferAdmin = { newEmail, newUid ->
-                            viewModel.transferAdmin(newEmail, newUid)
-                        },
-                        onTransferAdminWithPassword = { currentPassword, newEmail, newPassword, onDone ->
-                            viewModel.transferManagerWithPassword(currentPassword, newEmail, newPassword, onDone)
-                        },
-                        onChangePassword = { oldPass, newPass, onDone ->
-                            viewModel.changeAdminPassword(oldPass, newPass, onDone)
-                        }
-                    )
+                    7 -> if (isAdmin) {
+                        ReportsScreen(
+                            messName = mess?.name ?: "Meal Management",
+                            currentMonth = currentMonth,
+                            summary = summary,
+                            utilities = utilities,
+                            eggSummary = eggSummary,
+                            isAdmin = isAdmin,
+                            language = language,
+                            onUpdateMember = { viewModel.saveMember(it) }
+                        )
+                    }
+                    8 -> if (isAdmin) {
+                        AdminAuditScreen(
+                            mess = mess,
+                            auditLogs = auditLogs,
+                            adminHistory = adminHistory,
+                            loans = loans,
+                            members = members,
+                            isAdmin = isAdmin,
+                            language = language,
+                            onTransferManager = { newEmail, note, onDone ->
+                                viewModel.transferManager(newEmail = newEmail, targetUid = null, note = note, onDone = onDone)
+                            },
+                            onTransferAdmin = { newEmail, newUid ->
+                                viewModel.transferAdmin(newEmail, newUid)
+                            },
+                            onTransferAdminWithPassword = { currentPassword, newEmail, newPassword, onDone ->
+                                viewModel.transferManagerWithPassword(currentPassword, newEmail, newPassword, onDone)
+                            },
+                            onChangePassword = { oldPass, newPass, onDone ->
+                                viewModel.changeAdminPassword(oldPass, newPass, onDone)
+                            },
+                            onSaveMealRates = { fullRate, partialRate, onDone ->
+                                viewModel.updateMealRates(fullRate, partialRate, onDone)
+                            },
+                            onSaveLoan = { loan, onDone ->
+                                viewModel.saveLoan(loan, onDone)
+                            },
+                            onRecordLoanRepayment = { loan, amount, onDone ->
+                                viewModel.recordLoanRepayment(loan, amount, onDone)
+                            },
+                            onDeleteLoan = { loanId, onDone ->
+                                viewModel.deleteLoan(loanId, onDone)
+                            }
+                        )
+                    }
                 }
             }
         }

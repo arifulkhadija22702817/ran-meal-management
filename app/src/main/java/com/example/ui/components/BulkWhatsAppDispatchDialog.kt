@@ -178,7 +178,9 @@ fun BulkWhatsAppDispatchDialog(
                                 month = currentMonth,
                                 mealRate = summary.mealRate,
                                 messName = messName,
-                                calculationMode = summary.calculationMode
+                                calculationMode = summary.calculationMode,
+                                fullMealRate = summary.fullMealRate,
+                                partialMealRate = summary.partialMealRate
                             )
                         },
                         modifier = Modifier
@@ -300,7 +302,9 @@ fun BulkWhatsAppDispatchDialog(
                                                 month = currentMonth,
                                                 mealRate = summary.mealRate,
                                                 messName = messName,
-                                                calculationMode = summary.calculationMode
+                                                calculationMode = summary.calculationMode,
+                                                fullMealRate = summary.fullMealRate,
+                                                partialMealRate = summary.partialMealRate
                                             )
                                         },
                                         shape = RoundedCornerShape(8.dp),

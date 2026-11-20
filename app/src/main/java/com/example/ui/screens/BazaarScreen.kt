@@ -98,43 +98,6 @@ fun BazaarScreen(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // Prominent Read-Only Banner for non-admin members
-            if (!isAdmin) {
-                item {
-                    Card(
-                        shape = RoundedCornerShape(12.dp),
-                        colors = CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.5f)
-                        ),
-                        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.4f))
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(12.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Lock,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.secondary,
-                                modifier = Modifier.size(20.dp)
-                            )
-                            Spacer(modifier = Modifier.width(10.dp))
-                            Text(
-                                text = if (language == Language.BENGALI)
-                                    "🔒 ইউজার ভিউ মোড: সাধারণ সদস্য হিসেবে আপনি বাজার খরচের তালিকা শুধুমাত্র দেখতে পারবেন। বাজার খরচ যোগ বা ডিলিট করার ক্ষমতা শুধুমাত্র অ্যাডমিনের।"
-                                else
-                                    "🔒 Viewer Mode: As a member, bazaar records are read-only. Only the admin can add or delete expenses.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSecondaryContainer,
-                                fontWeight = FontWeight.Medium
-                            )
-                        }
-                    }
-                }
-            }
-
             // Summary Card
             item {
                 Card(

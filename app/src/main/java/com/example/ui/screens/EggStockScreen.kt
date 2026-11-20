@@ -111,43 +111,6 @@ fun EggStockScreen(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // 1. Read-Only Banner for non-admin viewers
-            if (!isAdmin) {
-                item {
-                    Card(
-                        shape = RoundedCornerShape(12.dp),
-                        colors = CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.5f)
-                        ),
-                        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.4f))
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(12.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Lock,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.secondary,
-                                modifier = Modifier.size(20.dp)
-                            )
-                            Spacer(modifier = Modifier.width(10.dp))
-                            Text(
-                                text = if (language == Language.BENGALI)
-                                    "🔒 ইউজার ভিউ মোড: আপনি সাধারণ সদস্য হিসেবে আছেন। ডিমের সকল হিসাব ও মজুদ শুধুমাত্র দেখতে পারবেন। পরিবর্তন করার অনুমতি শুধুমাত্র মেস ম্যানেজারের।"
-                                else
-                                    "🔒 Member View Mode: You are viewing egg stock as a member (read-only). Only the manager can record egg purchases, consumption, or damage.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSecondaryContainer,
-                                fontWeight = FontWeight.Medium
-                            )
-                        }
-                    }
-                }
-            }
-
             // 2. High-Impact Stock Dashboard Card (Auto-calculated current stock)
             item {
                 Card(
@@ -204,12 +167,12 @@ fun EggStockScreen(
                             }
                         }
 
-                        Spacer(modifier = Modifier.height(8.dp))
+                        Spacer(modifier = Modifier.height(6.dp))
                         Text(
                             text = if (language == Language.BENGALI)
-                                "স্বয়ংক্রিয় হিসাব: মোট ক্রয় (${eggSummary.totalPurchased}) - খাওয়া (${eggSummary.totalConsumed}) - নষ্ট (${eggSummary.totalDamaged}) = ${eggSummary.currentStock} টি"
+                                "ক্রয়: ${eggSummary.totalPurchased} • খাওয়া: ${eggSummary.totalConsumed} • নষ্ট: ${eggSummary.totalDamaged}"
                             else
-                                "Auto Calculation: Total Bought (${eggSummary.totalPurchased}) - Eaten (${eggSummary.totalConsumed}) - Damaged (${eggSummary.totalDamaged}) = ${eggSummary.currentStock}",
+                                "Bought: ${eggSummary.totalPurchased} • Eaten: ${eggSummary.totalConsumed} • Damaged: ${eggSummary.totalDamaged}",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
                             fontWeight = FontWeight.Medium

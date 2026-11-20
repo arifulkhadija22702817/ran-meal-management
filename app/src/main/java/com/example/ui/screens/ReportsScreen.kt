@@ -498,7 +498,9 @@ fun ReportsScreen(
                                         month = currentMonth,
                                         mealRate = summary.mealRate,
                                         messName = messName,
-                                        calculationMode = summary.calculationMode
+                                        calculationMode = summary.calculationMode,
+                                        fullMealRate = summary.fullMealRate,
+                                        partialMealRate = summary.partialMealRate
                                     )
                                 },
                                 modifier = Modifier

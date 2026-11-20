@@ -26,8 +26,8 @@ object MessCalculator {
         breakfast: Double,
         lunch: Double,
         dinner: Double,
-        fullRate: Double = 40.0,
-        partialRate: Double = 25.0,
+        fullRate: Double = 0.0,
+        partialRate: Double = 0.0,
         breakfastOnlyRate: Double = 0.0
     ): Double {
         val hasB = breakfast > 0.0
@@ -35,9 +35,9 @@ object MessCalculator {
         val hasD = dinner > 0.0
 
         return when {
-            // 1. Full meal (সকাল + দুপুর + রাত) or Lunch + Dinner (দুপুর + রাত) -> ৳৪০
+            // 1. Full meal (সকাল + দুপুর + রাত) or Lunch + Dinner (দুপুর + রাত)
             (hasB && hasL && hasD) || (!hasB && hasL && hasD) -> fullRate
-            // 2. সকাল + দুপুর, রাত + সকাল, শুধু দুপুর, অথবা শুধু রাত -> ৳২৫
+            // 2. সকাল + দুপুর, রাত + সকাল, শুধু দুপুর, অথবা শুধু রাত
             (hasB && hasL && !hasD) || (hasB && !hasL && hasD) || (!hasB && hasL && !hasD) || (!hasB && !hasL && hasD) -> partialRate
             // 3. শুধু সকাল -> ৳০ (সকালের মিল অন করাতে টাকা বিয়োগ হবে না)
             (hasB && !hasL && !hasD) -> breakfastOnlyRate
@@ -48,7 +48,7 @@ object MessCalculator {
 
     /**
      * Calculates the entire mess balance sheet for a specified month.
-     * Supports toggling between FIXED_DAILY (40 Tk / 25 Tk) and BAZAAR_RATE modes.
+     * Supports toggling between FIXED_DAILY (admin-configured full/half rate, defaults to 0) and BAZAAR_RATE modes.
      */
     fun calculateSummary(
         members: List<Member>,
@@ -57,8 +57,8 @@ object MessCalculator {
         utilities: List<Utility>,
         monthPrefix: String, // e.g. "2026-10"
         calculationMode: String = CALCULATION_MODE_BAZAAR_RATE, // default to maintain test compatibility
-        fullMealRate: Double = 40.0,
-        partialMealRate: Double = 25.0,
+        fullMealRate: Double = 0.0,
+        partialMealRate: Double = 0.0,
         selectedDate: String = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
     ): MessSummary {
         // Filter meals and expenses for the active month
@@ -194,6 +194,158 @@ object MessCalculator {
             partialMealRate = partialMealRate,
             totalMealCost = totalMessMealCharges,
             todayMealCost = totalTodayMealCharges
+        )
+    }
+
+    data class MemberDailyMealLine(
+        val date: String,
+        val breakfast: Double,
+        val lunch: Double,
+        val dinner: Double,
+        val totalMeals: Double,
+        val dayCost: Double,
+        val mealTypeTag: String
+    )
+
+    data class MemberFullStatement(
+        val member: Member,
+        val startDate: String,
+        val endDate: String,
+        val totalActiveDays: Int,
+        val calculationMode: String,
+        val fullMealRate: Double,
+        val partialMealRate: Double,
+        val effectiveMealRate: Double,
+        val totalBreakfast: Double,
+        val totalLunch: Double,
+        val totalDinner: Double,
+        val totalMeals: Double,
+        val totalPotsConsumed: Double,
+        val remainingPots: Double,
+        val mealCost: Double,
+        val utilityShare: Double,
+        val totalCost: Double,
+        val cashDeposited: Double,
+        val netBalance: Double,
+        val dailyLines: List<MemberDailyMealLine>,
+        val utilities: List<Utility>
+    )
+
+    /**
+     * Builds a complete statement covering ALL days the manager has logged meals
+     * (across the entire active cycle since last reset).
+     */
+    fun buildMemberFullStatement(
+        member: Member,
+        allMembers: List<Member>,
+        dailyMeals: List<DailyMeal>,
+        expenses: List<Expense>,
+        utilities: List<Utility>,
+        calculationMode: String,
+        fullMealRate: Double,
+        partialMealRate: Double
+    ): MemberFullStatement {
+        val sortedMeals = dailyMeals.sortedBy { it.date }
+        val startDate = sortedMeals.firstOrNull()?.date ?: "-"
+        val endDate = sortedMeals.lastOrNull()?.date ?: "-"
+
+        // Compute total mess meals across all active days for dynamic bazaar rate mode
+        var totalMessMealsAllTime = 0.0
+        for (dm in sortedMeals) {
+            dm.memberMeals.values.forEach { mealCounts ->
+                totalMessMealsAllTime += (mealCounts["b"] ?: 0.0) +
+                    (mealCounts["l"] ?: 0.0) +
+                    (mealCounts["d"] ?: 0.0)
+            }
+        }
+        val totalBazaarAllTime = expenses.sumOf { it.amount }
+        val dynamicBazaarRate = if (totalMessMealsAllTime > 0.0) totalBazaarAllTime / totalMessMealsAllTime else 0.0
+
+        val isFixedDaily = calculationMode == CALCULATION_MODE_FIXED_DAILY
+
+        var totalB = 0.0
+        var totalL = 0.0
+        var totalD = 0.0
+        var accumulatedMealCost = 0.0
+
+        val dailyLines = sortedMeals.map { dm ->
+            val counts = dm.memberMeals[member.id] ?: emptyMap()
+            val b = counts["b"] ?: 0.0
+            val l = counts["l"] ?: 0.0
+            val d = counts["d"] ?: 0.0
+            val dayTotal = b + l + d
+
+            totalB += b
+            totalL += l
+            totalD += d
+
+            val hasB = b > 0.0
+            val hasL = l > 0.0
+            val hasD = d > 0.0
+            val tag = when {
+                (hasB && hasL && hasD) || (!hasB && hasL && hasD) -> "Full"
+                (hasB && hasL && !hasD) || (hasB && !hasL && hasD) || (!hasB && hasL && !hasD) || (!hasB && !hasL && hasD) -> "Half"
+                (hasB && !hasL && !hasD) -> "B-Only"
+                else -> "Off"
+            }
+
+            val dayCost = if (isFixedDaily) {
+                calculateDailyMemberCost(b, l, d, fullMealRate, partialMealRate)
+            } else {
+                dayTotal * dynamicBazaarRate
+            }
+            accumulatedMealCost += dayCost
+
+            MemberDailyMealLine(
+                date = dm.date,
+                breakfast = b,
+                lunch = l,
+                dinner = d,
+                totalMeals = dayTotal,
+                dayCost = dayCost,
+                mealTypeTag = tag
+            )
+        }
+
+        val totalMemberMeals = totalB + totalL + totalD
+        val consumedPots = totalMemberMeals
+        val remainingPots = member.potDeposits - consumedPots
+
+        val activeMemberCount = allMembers.count { it.active }.coerceAtLeast(1)
+        val totalUtilitiesAllTime = utilities.sumOf { it.amount }
+        val utilityShare = if (member.active) totalUtilitiesAllTime / activeMemberCount else 0.0
+
+        val totalCost = accumulatedMealCost + utilityShare
+        val netBalance = member.cashDeposits - totalCost
+
+        val effectiveRate = if (isFixedDaily) {
+            if (totalMemberMeals > 0.0) accumulatedMealCost / totalMemberMeals else 0.0
+        } else {
+            dynamicBazaarRate
+        }
+
+        return MemberFullStatement(
+            member = member,
+            startDate = startDate,
+            endDate = endDate,
+            totalActiveDays = sortedMeals.size,
+            calculationMode = calculationMode,
+            fullMealRate = fullMealRate,
+            partialMealRate = partialMealRate,
+            effectiveMealRate = effectiveRate,
+            totalBreakfast = totalB,
+            totalLunch = totalL,
+            totalDinner = totalD,
+            totalMeals = totalMemberMeals,
+            totalPotsConsumed = consumedPots,
+            remainingPots = remainingPots,
+            mealCost = accumulatedMealCost,
+            utilityShare = utilityShare,
+            totalCost = totalCost,
+            cashDeposited = member.cashDeposits,
+            netBalance = netBalance,
+            dailyLines = dailyLines,
+            utilities = utilities.sortedBy { it.month }
         )
     }
 }
