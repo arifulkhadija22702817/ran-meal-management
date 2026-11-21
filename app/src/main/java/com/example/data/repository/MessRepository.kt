@@ -302,7 +302,11 @@ class MessRepository(
                 saveAdminSession(uid, cleanEmail, storedPass)
             }
             try {
-                logAudit(messId, "ADMIN_CREDENTIALS_LOGIN", "Admin credentials successfully verified for $cleanEmail")
+                logAudit(
+                    action = "ADMIN_CREDENTIALS_LOGIN",
+                    details = "Admin credentials successfully verified for $cleanEmail",
+                    messId = messId
+                )
             } catch (e: Exception) {
                 Log.w(TAG, "Notice audit: ${e.message}")
             }
@@ -630,7 +634,11 @@ class MessRepository(
             }
 
             try {
-                logAudit(messId, "CLAIM_INITIAL_ADMIN", "Initial admin registered for $email with secure password")
+                logAudit(
+                    action = "CLAIM_INITIAL_ADMIN",
+                    details = "Initial admin registered for $email with secure password",
+                    messId = messId
+                )
             } catch (e: Exception) {
                 Log.w(TAG, "Audit log notice on claimInitialAdmin: ${e.message}")
             }
@@ -686,7 +694,11 @@ class MessRepository(
                     ensureUserAuthorized(messId, uid, email, user?.displayName ?: email, "MANAGER")
                     saveAdminSession(uid, email, hashed)
                 }
-                logAudit(messId, "SET_INITIAL_ADMIN_PASSWORD", "Admin password successfully saved for $email")
+                logAudit(
+                    action = "SET_INITIAL_ADMIN_PASSWORD",
+                    details = "Admin password successfully saved for $email",
+                    messId = messId
+                )
                 return Result.success(true)
             }
 
@@ -760,7 +772,11 @@ class MessRepository(
             ).await()
 
             updateSavedAdminPasswordHash(newHash)
-            logAudit(messId, "CHANGE_ADMIN_PASSWORD", "Admin password changed successfully by ${user.email}")
+            logAudit(
+                action = "CHANGE_ADMIN_PASSWORD",
+                details = "Admin password changed successfully by ${user.email}",
+                messId = messId
+            )
             Result.success(Unit)
         } catch (e: Exception) {
             Log.e(TAG, "Error updating admin password", e)
@@ -816,7 +832,11 @@ class MessRepository(
 
             ensureUserAuthorized(messId, uid, email, user.displayName ?: email)
             saveAdminSession(uid, email, newHash)
-            logAudit(messId, "RECOVER_ADMIN_PASSWORD", "Admin password successfully recovered and updated by $email")
+            logAudit(
+                action = "RECOVER_ADMIN_PASSWORD",
+                details = "Admin password successfully recovered and updated by $email",
+                messId = messId
+            )
             Result.success(Unit)
         } catch (e: Exception) {
             Log.e(TAG, "Error recovering admin password", e)
@@ -861,10 +881,117 @@ class MessRepository(
 
         return try {
             docRef.set(payload, SetOptions.merge()).awaitOfflineSafe()
-            logAudit(messId, if (member.id.isBlank()) "ADD_MEMBER" else "EDIT_MEMBER", "Member: ${member.name}")
+            logAudit(
+                action = if (member.id.isBlank()) "ADD_MEMBER" else "EDIT_MEMBER",
+                details = "Member: ${member.name}",
+                messId = messId
+            )
             Result.success(Unit)
         } catch (e: Exception) {
             Log.e(TAG, "saveMember failed", e)
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * Immutable Deposit History observation (Cash & Rice deposits).
+     */
+    fun observeDepositHistory(messId: String = DEFAULT_MESS_ID): Flow<List<com.example.data.model.DepositHistoryRecord>> = callbackFlow {
+        val colRef = db.collection("messes").document(messId).collection("deposit_histories")
+            .orderBy("createdAt", com.google.firebase.firestore.Query.Direction.DESCENDING)
+        val registration = colRef.addSnapshotListener { snapshot, error ->
+            if (error != null) {
+                Log.w(TAG, "observeDepositHistory snapshot error: ${error.message}")
+                return@addSnapshotListener
+            }
+            val records = snapshot?.toObjects(com.example.data.model.DepositHistoryRecord::class.java) ?: emptyList()
+            trySend(records.sortedByDescending { it.createdAt?.toDate()?.time ?: 0L })
+        }
+        awaitClose { registration.remove() }
+    }
+
+    /**
+     * Atomically increments a member's Cash or Rice pot balance AND creates an immutable,
+     * non-deletable DepositHistoryRecord + AuditLog entry inside one transaction.
+     */
+    suspend fun addMemberDeposit(
+        messId: String = DEFAULT_MESS_ID,
+        memberId: String,
+        depositType: String,
+        amountToAdd: Double,
+        note: String = ""
+    ): Result<Unit> {
+        if (amountToAdd <= 0.0) {
+            return Result.failure(IllegalArgumentException("জমার পরিমাণ ০-এর বেশি হতে হবে"))
+        }
+        if (depositType != com.example.data.model.DEPOSIT_TYPE_CASH &&
+            depositType != com.example.data.model.DEPOSIT_TYPE_RICE
+        ) {
+            return Result.failure(IllegalArgumentException("Invalid deposit type"))
+        }
+        val userEmail = (auth.currentUser?.email ?: auth.currentUser?.uid ?: "Manager").take(120)
+        val dateStr = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+        val messRef = db.collection("messes").document(messId)
+        val memberRef = messRef.collection("members").document(memberId)
+        val historyRef = messRef.collection("deposit_histories").document(UUID.randomUUID().toString())
+        val auditRef = messRef.collection("audit_logs").document(UUID.randomUUID().toString())
+
+        return try {
+            db.runTransaction { transaction ->
+                val memberSnap = transaction.get(memberRef)
+                if (!memberSnap.exists()) {
+                    throw IllegalStateException("সদস্য পাওয়া যায়নি")
+                }
+                val memberName = (memberSnap.getString("name") ?: "Member").take(80)
+                val fieldName = if (depositType == com.example.data.model.DEPOSIT_TYPE_CASH) "cashDeposits" else "potDeposits"
+                val prevTotal = (memberSnap.get(fieldName) as? Number)?.toDouble() ?: 0.0
+                val newTotal = prevTotal + amountToAdd
+
+                transaction.update(
+                    memberRef,
+                    mapOf(
+                        fieldName to newTotal,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+
+                val historyPayload = hashMapOf<String, Any>(
+                    "messId" to messId,
+                    "memberId" to memberId,
+                    "memberName" to memberName,
+                    "depositType" to depositType,
+                    "amount" to amountToAdd,
+                    "previousTotal" to prevTotal,
+                    "newTotal" to newTotal,
+                    "date" to dateStr,
+                    "note" to note.trim().take(200),
+                    "performedBy" to userEmail,
+                    "createdAt" to FieldValue.serverTimestamp()
+                )
+                transaction.set(historyRef, historyPayload)
+
+                val action = if (depositType == com.example.data.model.DEPOSIT_TYPE_CASH) {
+                    "ADD_CASH_DEPOSIT"
+                } else {
+                    "ADD_RICE_DEPOSIT"
+                }
+                val details = if (depositType == com.example.data.model.DEPOSIT_TYPE_CASH) {
+                    "$memberName: +৳${String.format(Locale.US, "%.0f", amountToAdd)} (মোট: ৳${String.format(Locale.US, "%.0f", newTotal)})"
+                } else {
+                    "$memberName: +${String.format(Locale.US, "%.1f", amountToAdd)} পট চাউল (মোট: ${String.format(Locale.US, "%.1f", newTotal)} পট)"
+                }
+                val auditPayload = hashMapOf<String, Any>(
+                    "messId" to messId,
+                    "action" to action,
+                    "details" to details.take(480),
+                    "performedBy" to userEmail,
+                    "timestamp" to FieldValue.serverTimestamp()
+                )
+                transaction.set(auditRef, auditPayload)
+            }.await()
+            Result.success(Unit)
+        } catch (e: Exception) {
+            Log.e(TAG, "addMemberDeposit failed", e)
             Result.failure(e)
         }
     }
@@ -873,7 +1000,11 @@ class MessRepository(
         return try {
             db.collection("messes").document(messId).collection("members").document(memberId).delete().awaitOfflineSafe()
             try {
-                logAudit(messId, "DELETE_MEMBER", "Deleted member: $memberName ($memberId)")
+                logAudit(
+                    action = "DELETE_MEMBER",
+                    details = "Deleted member: $memberName ($memberId)",
+                    messId = messId
+                )
             } catch (e: Exception) {
                 Log.w(TAG, "deleteMember audit log notice: ${e.message}")
             }
@@ -942,27 +1073,42 @@ class MessRepository(
         val docId = meal.date
         val docRef = db.collection("messes").document(messId).collection("daily_meals").document(docId)
 
-        val payload = hashMapOf(
-            "messId" to messId,
-            "date" to meal.date,
-            "breakfastCount" to meal.breakfastCount,
-            "lunchCount" to meal.lunchCount,
-            "dinnerCount" to meal.dinnerCount,
-            "memberMeals" to meal.memberMeals,
-            "notes" to meal.notes,
-            "updatedBy" to (auth.currentUser?.email ?: "Manager"),
-            "updatedAt" to FieldValue.serverTimestamp()
-        )
-        if (meal.createdAt == null) {
-            payload["createdAt"] = FieldValue.serverTimestamp()
-        }
-
         return try {
+            // Preserve the 1st update timestamp (createdAt) forever so 24h auto-lock never resets on subsequent edits
+            var hasExistingCreatedAt = meal.createdAt != null
+            if (!hasExistingCreatedAt) {
+                val existingSnap = try {
+                    docRef.get().await()
+                } catch (e: Exception) {
+                    try {
+                        docRef.get(com.google.firebase.firestore.Source.CACHE).await()
+                    } catch (e2: Exception) {
+                        null
+                    }
+                }
+                hasExistingCreatedAt = existingSnap?.exists() == true && existingSnap.getTimestamp("createdAt") != null
+            }
+
+            val payload = hashMapOf<String, Any>(
+                "messId" to messId,
+                "date" to meal.date,
+                "breakfastCount" to meal.breakfastCount,
+                "lunchCount" to meal.lunchCount,
+                "dinnerCount" to meal.dinnerCount,
+                "memberMeals" to meal.memberMeals,
+                "notes" to meal.notes.take(300),
+                "updatedBy" to (auth.currentUser?.email ?: "Manager").take(120),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            if (!hasExistingCreatedAt) {
+                payload["createdAt"] = FieldValue.serverTimestamp()
+            }
+
             docRef.set(payload, SetOptions.merge()).awaitOfflineSafe()
             logAudit(
-                messId,
-                "EDIT_MEAL",
-                "Date: ${meal.date}, B: ${meal.breakfastCount}, L: ${meal.lunchCount}, D: ${meal.dinnerCount}"
+                action = "EDIT_MEAL",
+                details = "Date: ${meal.date}, B: ${meal.breakfastCount}, L: ${meal.lunchCount}, D: ${meal.dinnerCount}",
+                messId = messId
             )
             Result.success(Unit)
         } catch (e: Exception) {
@@ -1007,7 +1153,11 @@ class MessRepository(
 
         return try {
             docRef.set(payload, SetOptions.merge()).awaitOfflineSafe()
-            logAudit(messId, if (expense.id.isBlank()) "ADD_EXPENSE" else "EDIT_EXPENSE", "${expense.title}: ৳${expense.amount}")
+            logAudit(
+                action = if (expense.id.isBlank()) "ADD_EXPENSE" else "EDIT_EXPENSE",
+                details = "${expense.title} (${expense.date}): ৳${expense.amount}",
+                messId = messId
+            )
             Result.success(Unit)
         } catch (e: Exception) {
             Log.e(TAG, "saveExpense failed", e)
@@ -1018,7 +1168,11 @@ class MessRepository(
     suspend fun deleteExpense(messId: String, expenseId: String, title: String): Result<Unit> {
         return try {
             db.collection("messes").document(messId).collection("expenses").document(expenseId).delete().awaitOfflineSafe()
-            logAudit(messId, "DELETE_EXPENSE", "Deleted expense: $title ($expenseId)")
+            logAudit(
+                action = "DELETE_EXPENSE",
+                details = "Deleted expense: $title ($expenseId)",
+                messId = messId
+            )
             Result.success(Unit)
         } catch (e: Exception) {
             Log.e(TAG, "deleteExpense failed", e)
@@ -1061,7 +1215,11 @@ class MessRepository(
 
         return try {
             docRef.set(payload, SetOptions.merge()).awaitOfflineSafe()
-            logAudit(messId, if (utility.id.isBlank()) "ADD_UTILITY" else "EDIT_UTILITY", "${utility.title}: ৳${utility.amount}")
+            logAudit(
+                action = if (utility.id.isBlank()) "ADD_UTILITY" else "EDIT_UTILITY",
+                details = "${utility.title} (${utility.month}): ৳${utility.amount}",
+                messId = messId
+            )
             Result.success(Unit)
         } catch (e: Exception) {
             Log.e(TAG, "saveUtility failed", e)
@@ -1072,7 +1230,11 @@ class MessRepository(
     suspend fun deleteUtility(messId: String, utilityId: String, title: String): Result<Unit> {
         return try {
             db.collection("messes").document(messId).collection("utilities").document(utilityId).delete().awaitOfflineSafe()
-            logAudit(messId, "DELETE_UTILITY", "Deleted utility: $title ($utilityId)")
+            logAudit(
+                action = "DELETE_UTILITY",
+                details = "Deleted utility: $title ($utilityId)",
+                messId = messId
+            )
             Result.success(Unit)
         } catch (e: Exception) {
             Log.e(TAG, "deleteUtility failed", e)
@@ -1081,11 +1243,12 @@ class MessRepository(
     }
 
     /**
-     * Audit log observation
+     * Audit log observation (newest first)
      */
     fun observeAuditLogs(messId: String = DEFAULT_MESS_ID): Flow<List<AuditLog>> = callbackFlow {
         val colRef = db.collection("messes").document(messId).collection("audit_logs")
-            .limit(50)
+            .orderBy("timestamp", com.google.firebase.firestore.Query.Direction.DESCENDING)
+            .limit(150)
         val registration = colRef.addSnapshotListener { snapshot, error ->
             if (error != null) {
                 Log.w(TAG, "observeAuditLogs snapshot error: ${error.message}")
@@ -1135,9 +1298,9 @@ class MessRepository(
         return try {
             docRef.set(payload, SetOptions.merge()).awaitOfflineSafe()
             logAudit(
-                messId,
-                if (record.id.isBlank()) "ADD_EGG_RECORD" else "EDIT_EGG_RECORD",
-                "Date: ${record.date}, Bought: ${record.purchasedCount}, Eaten: ${record.consumedCount}, Spoiled: ${record.damagedCount}"
+                action = if (record.id.isBlank()) "ADD_EGG_RECORD" else "EDIT_EGG_RECORD",
+                details = "Date: ${record.date}, Bought: ${record.purchasedCount}, Eaten: ${record.consumedCount}, Spoiled: ${record.damagedCount}",
+                messId = messId
             )
             Result.success(Unit)
         } catch (e: Exception) {
@@ -1149,7 +1312,11 @@ class MessRepository(
     suspend fun deleteEggRecord(messId: String, recordId: String, info: String): Result<Unit> {
         return try {
             db.collection("messes").document(messId).collection("egg_records").document(recordId).delete().awaitOfflineSafe()
-            logAudit(messId, "DELETE_EGG_RECORD", "Deleted egg log: $info ($recordId)")
+            logAudit(
+                action = "DELETE_EGG_RECORD",
+                details = "Deleted egg log: $info ($recordId)",
+                messId = messId
+            )
             Result.success(Unit)
         } catch (e: Exception) {
             Log.e(TAG, "deleteEggRecord failed", e)
@@ -1167,7 +1334,11 @@ class MessRepository(
                 "updatedAt" to FieldValue.serverTimestamp()
             )
             db.collection("messes").document(messId).set(payload, SetOptions.merge()).awaitOfflineSafe()
-            logAudit(messId, "UPDATE_CALC_MODE", "Switched calculation mode to: $mode")
+            logAudit(
+                action = "UPDATE_CALC_MODE",
+                details = "Switched calculation mode to: $mode",
+                messId = messId
+            )
             Result.success(Unit)
         } catch (e: Exception) {
             Log.e(TAG, "updateCalculationMode failed", e)
@@ -1190,7 +1361,11 @@ class MessRepository(
                 "updatedAt" to FieldValue.serverTimestamp()
             )
             db.collection("messes").document(messId).update(payload).awaitOfflineSafe()
-            logAudit(messId, "UPDATE_CALC_RATES", "Updated rates: Full=$fullRate, Half=$partialRate")
+            logAudit(
+                action = "UPDATE_CALC_RATES",
+                details = "Updated rates: Full=$fullRate, Half=$partialRate",
+                messId = messId
+            )
             Result.success(Unit)
         } catch (e: Exception) {
             Log.e(TAG, "updateCalculationRates failed", e)
@@ -1413,6 +1588,8 @@ class MessRepository(
             val expenseDocs = safeGetDocuments(messRef.collection("expenses"))
             val utilityDocs = safeGetDocuments(messRef.collection("utilities"))
             val eggDocs = safeGetDocuments(messRef.collection("egg_records"))
+            val depositHistoryDocs = safeGetDocuments(messRef.collection("deposit_histories"))
+            val messSnap = try { messRef.get().await() } catch (e: Exception) { null }
 
             val rootJson = JSONObject()
 
@@ -1461,6 +1638,27 @@ class MessRepository(
             }
             rootJson.put("egg_records", eggsArray)
 
+            // 6. Deposit Histories (Cash & Rice)
+            val depositArray = JSONArray()
+            for (doc in depositHistoryDocs) {
+                val obj = sanitizeForJson(doc.data ?: emptyMap<String, Any>()) as JSONObject
+                obj.put("_id", doc.id)
+                depositArray.put(obj)
+            }
+            rootJson.put("deposit_histories", depositArray)
+
+            // 7. Mess calculation settings
+            if (messSnap != null && messSnap.exists()) {
+                val settingsObj = JSONObject()
+                settingsObj.put("calculationMode", messSnap.getString("calculationMode") ?: com.example.data.model.CALCULATION_MODE_FIXED_DAILY)
+                settingsObj.put("fullMealRate", (messSnap.get("fullMealRate") as? Number)?.toDouble() ?: 0.0)
+                settingsObj.put("partialMealRate", (messSnap.get("partialMealRate") as? Number)?.toDouble() ?: 0.0)
+                messSnap.getTimestamp("lastResetAt")?.let {
+                    settingsObj.put("lastResetAtMs", it.toDate().time)
+                }
+                rootJson.put("mess_settings", settingsObj)
+            }
+
             val jsonString = rootJson.toString()
             val checksum = calculateSha256(jsonString)
 
@@ -1469,14 +1667,15 @@ class MessRepository(
 
             val payload = hashMapOf(
                 "messId" to messId,
-                "label" to label,
-                "reason" to reason,
+                "label" to label.take(200),
+                "reason" to reason.take(50),
                 "dateString" to dateStr,
                 "membersCount" to memberDocs.size,
                 "mealsCount" to mealDocs.size,
                 "expensesCount" to expenseDocs.size,
                 "utilitiesCount" to utilityDocs.size,
                 "eggsCount" to eggDocs.size,
+                "depositHistoriesCount" to depositHistoryDocs.size,
                 "backupDataJson" to jsonString,
                 "checksum" to checksum,
                 "createdAt" to FieldValue.serverTimestamp(),
@@ -1485,7 +1684,11 @@ class MessRepository(
 
             backupDoc.set(payload).await()
             try {
-                logAudit(messId, "CREATE_BACKUP", "Created snapshot ($label) with ${memberDocs.size} members, ${mealDocs.size} meals, ${expenseDocs.size} expenses")
+                logAudit(
+                    action = "CREATE_BACKUP",
+                    details = "Created snapshot ($label): ${memberDocs.size} members, ${mealDocs.size} meals, ${expenseDocs.size} expenses, ${depositHistoryDocs.size} deposits",
+                    messId = messId
+                )
             } catch (e: Exception) {
                 Log.w(TAG, "Audit log notice: ${e.message}")
             }
@@ -1497,17 +1700,20 @@ class MessRepository(
     }
 
     /**
-     * Resets all mess data after automatically creating a complete backup in Firestore.
+     * Resets all mess data after GUARANTEED automatic full database backup in Firestore.
+     * Immutable audit_logs and deposit_histories remain safely preserved in Firestore while
+     * `lastResetAt` marks the start of the fresh cycle.
      */
     suspend fun resetMessDataWithBackup(
         messId: String = DEFAULT_MESS_ID,
         backupLabel: String = "Pre-Reset Auto Backup"
     ): Result<Unit> {
         return try {
-            // Step 1: Attempt to create backup snapshot first
+            // Step 1: Must successfully create complete backup snapshot BEFORE resetting any data
             val backupResult = createBackupSnapshot(messId, backupLabel, "RESET_BACKUP")
             if (backupResult.isFailure) {
-                Log.w(TAG, "Pre-reset auto backup encountered note: ${backupResult.exceptionOrNull()?.message}, proceeding with reset safely")
+                val err = backupResult.exceptionOrNull()
+                return Result.failure(err ?: Exception("ক্লাউড ব্যাকআপ সংরক্ষণ না হওয়ায় রিসেট বাতিল করা হয়েছে"))
             }
 
             val messRef = db.collection("messes").document(messId)
@@ -1561,8 +1767,20 @@ class MessRepository(
                 batch.commit().await()
             }
 
+            // Step 7: Mark new cycle timestamp on parent mess doc (deposit_histories & audit_logs stay intact in DB)
+            messRef.update(
+                mapOf(
+                    "lastResetAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+
             try {
-                logAudit(messId, "RESET_ALL_DATA", "Mess data was reset successfully after auto-backup (${backupResult.getOrNull() ?: "local"})")
+                logAudit(
+                    action = "RESET_ALL_DATA",
+                    details = "All mess data backed up (${backupResult.getOrNull()}) and reset for new cycle",
+                    messId = messId
+                )
             } catch (e: Exception) {
                 Log.w(TAG, "Audit log notice: ${e.message}")
             }
@@ -1622,7 +1840,7 @@ class MessRepository(
                     val keys = obj.keys()
                     while (keys.hasNext()) {
                         val key = keys.next()
-                        if (key != "_id") {
+                        if (key != "_id" && key != "createdAt" && key != "updatedAt") {
                             map[key] = obj.get(key)
                         }
                     }
@@ -1643,7 +1861,7 @@ class MessRepository(
                     val keys = obj.keys()
                     while (keys.hasNext()) {
                         val key = keys.next()
-                        if (key != "_id") {
+                        if (key != "_id" && key != "createdAt" && key != "updatedAt") {
                             val v = obj.get(key)
                             if (key == "memberMeals" && v is JSONObject) {
                                 val mmMap = HashMap<String, Map<String, Double>>()
@@ -1665,6 +1883,10 @@ class MessRepository(
                             }
                         }
                     }
+                    val createdMs = obj.optLong("createdAt", 0L)
+                    if (createdMs > 0L) {
+                        map["createdAt"] = com.google.firebase.Timestamp(Date(createdMs))
+                    }
                     map["updatedAt"] = FieldValue.serverTimestamp()
                     if (docId.isNotBlank()) {
                         messRef.collection("daily_meals").document(docId).set(map, SetOptions.merge()).await()
@@ -1682,9 +1904,13 @@ class MessRepository(
                     val keys = obj.keys()
                     while (keys.hasNext()) {
                         val key = keys.next()
-                        if (key != "_id") {
+                        if (key != "_id" && key != "createdAt" && key != "updatedAt") {
                             map[key] = obj.get(key)
                         }
+                    }
+                    val createdMs = obj.optLong("createdAt", 0L)
+                    if (createdMs > 0L) {
+                        map["createdAt"] = com.google.firebase.Timestamp(Date(createdMs))
                     }
                     map["updatedAt"] = FieldValue.serverTimestamp()
                     if (docId.isNotBlank()) {
@@ -1703,7 +1929,7 @@ class MessRepository(
                     val keys = obj.keys()
                     while (keys.hasNext()) {
                         val key = keys.next()
-                        if (key != "_id") {
+                        if (key != "_id" && key != "createdAt" && key != "updatedAt") {
                             map[key] = obj.get(key)
                         }
                     }
@@ -1724,9 +1950,13 @@ class MessRepository(
                     val keys = obj.keys()
                     while (keys.hasNext()) {
                         val key = keys.next()
-                        if (key != "_id") {
+                        if (key != "_id" && key != "createdAt" && key != "updatedAt") {
                             map[key] = obj.get(key)
                         }
+                    }
+                    val createdMs = obj.optLong("createdAt", 0L)
+                    if (createdMs > 0L) {
+                        map["createdAt"] = com.google.firebase.Timestamp(Date(createdMs))
                     }
                     map["updatedAt"] = FieldValue.serverTimestamp()
                     if (docId.isNotBlank()) {
@@ -1735,7 +1965,37 @@ class MessRepository(
                 }
             }
 
-            logAudit(messId, "RESTORE_BACKUP", "Restored snapshot backup ($backupId)")
+            // Restore Mess settings & reset cycle boundary
+            val messUpdates = mutableMapOf<String, Any?>(
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            if (rootJson.has("mess_settings")) {
+                val settingsObj = rootJson.getJSONObject("mess_settings")
+                if (settingsObj.has("calculationMode")) {
+                    messUpdates["calculationMode"] = settingsObj.getString("calculationMode")
+                }
+                if (settingsObj.has("fullMealRate")) {
+                    messUpdates["fullMealRate"] = settingsObj.optDouble("fullMealRate", 0.0)
+                }
+                if (settingsObj.has("partialMealRate")) {
+                    messUpdates["partialMealRate"] = settingsObj.optDouble("partialMealRate", 0.0)
+                }
+                val prevResetMs = settingsObj.optLong("lastResetAtMs", 0L)
+                messUpdates["lastResetAt"] = if (prevResetMs > 0L) {
+                    com.google.firebase.Timestamp(Date(prevResetMs))
+                } else {
+                    null
+                }
+            } else {
+                messUpdates["lastResetAt"] = null
+            }
+            messRef.update(messUpdates).await()
+
+            logAudit(
+                action = "RESTORE_BACKUP",
+                details = "Restored snapshot backup ($backupId)",
+                messId = messId
+            )
             Result.success(Unit)
         } catch (e: Exception) {
             Log.e(TAG, "restoreBackupSnapshot failed", e)
@@ -1745,12 +2005,12 @@ class MessRepository(
 
     suspend fun logAudit(action: String, details: String, messId: String = DEFAULT_MESS_ID) {
         try {
-            val userEmail = auth.currentUser?.email ?: "Manager"
+            val userEmail = (auth.currentUser?.email ?: auth.currentUser?.uid ?: "Manager").take(120)
             val logId = UUID.randomUUID().toString()
             val payload = hashMapOf(
                 "messId" to messId,
-                "action" to action,
-                "details" to details,
+                "action" to action.trim().take(60),
+                "details" to details.trim().take(480),
                 "performedBy" to userEmail,
                 "timestamp" to FieldValue.serverTimestamp()
             )

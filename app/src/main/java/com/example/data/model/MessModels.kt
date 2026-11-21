@@ -22,7 +22,8 @@ data class Mess(
     val partialMealRate: Double = 0.0, // (B+L) or (D+B) or Only Lunch or Only Dinner, defaults to 0 until set by admin
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null,
-    @ServerTimestamp val managerAssignedAt: Timestamp? = null
+    @ServerTimestamp val managerAssignedAt: Timestamp? = null,
+    val lastResetAt: Timestamp? = null
 )
 
 @IgnoreExtraProperties
@@ -157,6 +158,7 @@ data class MessBackup(
     val expensesCount: Int = 0,
     val utilitiesCount: Int = 0,
     val eggsCount: Int = 0,
+    val depositHistoriesCount: Int = 0,
     val backupDataJson: String = "",
     val checksum: String = "",
     @ServerTimestamp val timestamp: Timestamp? = null
@@ -208,3 +210,24 @@ data class LoanRecord(
     val remainingAmount: Double
         get() = (amount - paidAmount).coerceAtLeast(0.0)
 }
+
+const val DEPOSIT_TYPE_CASH = "CASH"
+const val DEPOSIT_TYPE_RICE = "RICE"
+
+@androidx.annotation.Keep
+@IgnoreExtraProperties
+data class DepositHistoryRecord(
+    @DocumentId val id: String = "",
+    val messId: String = "",
+    val memberId: String = "",
+    val memberName: String = "",
+    val depositType: String = DEPOSIT_TYPE_CASH, // "CASH" or "RICE"
+    val amount: Double = 0.0,
+    val previousTotal: Double = 0.0,
+    val newTotal: Double = 0.0,
+    val date: String = "",
+    val note: String = "",
+    val performedBy: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null
+)
+

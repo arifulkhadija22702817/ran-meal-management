@@ -224,6 +224,7 @@ fun MainAppContent(
     val loans by viewModel.loansState.collectAsState()
     val summary by viewModel.summaryState.collectAsState()
     val backups by viewModel.backupsState.collectAsState()
+    val depositHistories by viewModel.depositHistoriesState.collectAsState()
 
     val currentMonth by viewModel.currentMonth.collectAsState()
     val selectedDate by viewModel.selectedDate.collectAsState()
@@ -499,7 +500,6 @@ fun MainAppContent(
                     0 -> DashboardScreen(
                         summary = summary,
                         eggSummary = eggSummary,
-                        backups = backups,
                         members = members,
                         dailyMeals = dailyMeals,
                         expenses = expenses,
@@ -514,16 +514,7 @@ fun MainAppContent(
                         onNavigateToEggStock = { selectedTabIndex = 4 },
                         onNavigateToJomaTk = { selectedTabIndex = 3 },
                         onNavigateToAdminPanel = { if (isAdmin) selectedTabIndex = 8 },
-                        onToggleCalculationMode = { viewModel.setCalculationMode(it) },
-                        onResetData = { pwd, label, onDone ->
-                            viewModel.resetMessData(pwd, label, onDone)
-                        },
-                        onRestoreBackup = { backupId, onDone ->
-                            viewModel.restoreBackup(backupId, onDone)
-                        },
-                        onCreateBackup = { label, onDone ->
-                            viewModel.createManualBackup(label, onDone)
-                        }
+                        onToggleCalculationMode = { viewModel.setCalculationMode(it) }
                     )
                     1 -> MealSheetScreen(
                         selectedDate = selectedDate,
@@ -567,6 +558,11 @@ fun MainAppContent(
                         messName = mess?.name ?: "Meal Management",
                         isAdmin = isAdmin,
                         language = language,
+                        depositHistories = depositHistories,
+                        lastResetAt = mess?.lastResetAt,
+                        onAddCashDeposit = { member, amount, note ->
+                            viewModel.addCashDeposit(member, amount, note)
+                        },
                         onUpdateMemberDeposit = { viewModel.saveMember(it) }
                     )
                     4 -> EggStockScreen(
@@ -582,7 +578,11 @@ fun MainAppContent(
                         summary = summary,
                         isAdmin = isAdmin,
                         language = language,
-                        onUpdateMemberDeposit = { viewModel.saveMember(it) }
+                        depositHistories = depositHistories,
+                        lastResetAt = mess?.lastResetAt,
+                        onAddRiceDeposit = { member, pots, note ->
+                            viewModel.addRiceDeposit(member, pots, note)
+                        }
                     )
                     6 -> UtilitiesScreen(
                         utilities = utilities,
@@ -612,6 +612,7 @@ fun MainAppContent(
                             adminHistory = adminHistory,
                             loans = loans,
                             members = members,
+                            backups = backups,
                             isAdmin = isAdmin,
                             language = language,
                             onTransferManager = { newEmail, note, onDone ->
@@ -641,6 +642,15 @@ fun MainAppContent(
                             },
                             onDeleteMember = { id, name ->
                                 viewModel.deleteMember(id, name)
+                            },
+                            onResetData = { pwd, label, onDone ->
+                                viewModel.resetMessData(pwd, label, onDone)
+                            },
+                            onRestoreBackup = { backupId, onDone ->
+                                viewModel.restoreBackup(backupId, onDone)
+                            },
+                            onCreateBackup = { label, onDone ->
+                                viewModel.createManualBackup(label, onDone)
                             }
                         )
                     }

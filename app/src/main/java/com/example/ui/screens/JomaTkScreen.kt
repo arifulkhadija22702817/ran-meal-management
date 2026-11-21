@@ -3,6 +3,7 @@ package com.example.ui.screens
 import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,12 +26,9 @@ import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Payments
-import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Phone
-import androidx.compose.material.icons.filled.Send
-import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -39,8 +37,8 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -58,14 +56,23 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.model.DEPOSIT_TYPE_CASH
+import com.example.data.model.DepositHistoryRecord
 import com.example.data.model.Member
 import com.example.data.model.MemberSummary
 import com.example.data.model.MessSummary
 import com.example.ui.Language
-import com.example.ui.theme.AmberSecondary
+import com.example.ui.components.MemberDepositHistorySection
 import com.example.ui.theme.EmeraldPrimary
 import com.example.ui.theme.PositiveGreen
+import com.google.firebase.Timestamp
 import java.util.Locale
+
+private data class PendingCashDeposit(
+    val member: Member,
+    val amountToAdd: Double,
+    val note: String
+)
 
 @Composable
 fun JomaTkScreen(
@@ -74,17 +81,18 @@ fun JomaTkScreen(
     messName: String,
     isAdmin: Boolean,
     language: Language,
+    depositHistories: List<DepositHistoryRecord> = emptyList(),
+    lastResetAt: Timestamp? = null,
+    onAddCashDeposit: (member: Member, amountToAdd: Double, note: String) -> Unit = { _, _, _ -> },
     onUpdateMemberDeposit: (member: Member) -> Unit
 ) {
     val context = LocalContext.current
+    val isDark = isSystemInDarkTheme()
 
-    // Dialog state for adding/editing deposit
-    var memberToUpdateDeposit by remember { mutableStateOf<MemberSummary?>(null) }
-    var pendingConfirmation by remember { mutableStateOf<Pair<Member, Double>?>(null) }
-    var showUnauthorizedDialog by remember { mutableStateOf(false) }
+    var memberToAddDeposit by remember { mutableStateOf<MemberSummary?>(null) }
+    var pendingConfirmation by remember { mutableStateOf<PendingCashDeposit?>(null) }
     var memberToEditPhone by remember { mutableStateOf<Member?>(null) }
 
-    // Aggregates for all members in the current month
     val totalCashDeposited = summary.memberSummaries.sumOf { it.cashDeposited }
     val totalCostIncurred = summary.memberSummaries.sumOf { it.totalCost }
     val totalRefundable = summary.memberSummaries.filter { it.netBalance > 0 }.sumOf { it.netBalance }
@@ -142,7 +150,6 @@ fun JomaTkScreen(
 
                     Spacer(modifier = Modifier.height(14.dp))
 
-                    // 3-way breakdown grid inside header card
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -195,25 +202,49 @@ fun JomaTkScreen(
             }
         }
 
-        // Section Title
+        // Anti-Corruption Immutable History & 24h Lock Banner
         item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = if (isDark) Color(0xFF064E3B).copy(alpha = 0.4f) else Color(0xFFF0FDF4),
+                border = BorderStroke(1.dp, Color(0xFF10B981).copy(alpha = 0.55f)),
+                modifier = Modifier.fillMaxWidth()
             ) {
-                Column {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Shield,
+                        contentDescription = null,
+                        tint = if (isDark) Color(0xFF6EE7B7) else Color(0xFF047857),
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = if (language == Language.BENGALI) "সদস্যদের জমা টাকা ও ব্যালেন্স" else "Members Deposit & Balance",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold
+                        text = if (language == Language.BENGALI)
+                            "নিরাপত্তা নীতি: শুধুমাত্র নতুন টাকা যোগ করা যাবে। প্রতিটি জমার হিস্ট্রি স্থায়ীভাবে সংরক্ষিত হয়, ১ম আপডেট থেকে ২৪ ঘণ্টা পর অটো-লক হয় এবং কেউ ডিলিট বা পরিবর্তন করতে পারবেন না।"
+                        else
+                            "Anti-Corruption Policy: Deposits are add-only. Every entry creates an immutable history auto-locked 24h after 1st update and cannot be deleted.",
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (isDark) Color(0xFFA7F3D0) else Color(0xFF065F46)
                     )
                 }
             }
         }
 
-        // Members List with Detailed Joma Tk Card
-        items(summary.memberSummaries) { memSummary ->
+        // Section Title
+        item {
+            Text(
+                text = if (language == Language.BENGALI) "সদস্যদের জমা টাকা ও হিস্ট্রি" else "Members Cash Deposits & History",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold
+            )
+        }
+
+        // Members List with Detailed Joma Tk Card + Immutable Deposit History
+        items(summary.memberSummaries, key = { it.member.id }) { memSummary ->
             val member = memSummary.member
             val isRefund = memSummary.netBalance > 0
             val isDue = memSummary.netBalance < 0
@@ -224,9 +255,13 @@ fun JomaTkScreen(
             Card(
                 shape = RoundedCornerShape(16.dp),
                 colors = CardDefaults.cardColors(
-                    containerColor = if (isDepleted) Color(0xFFFFF5F5) else MaterialTheme.colorScheme.surface
+                    containerColor = when {
+                        isDepleted && isDark -> Color(0xFF3F1D1D)
+                        isDepleted -> Color(0xFFFFF5F5)
+                        else -> MaterialTheme.colorScheme.surface
+                    }
                 ),
-                border = if (isDepleted) androidx.compose.foundation.BorderStroke(1.5.dp, Color(0xFFEF4444).copy(alpha = 0.7f)) else null,
+                border = if (isDepleted) BorderStroke(1.5.dp, Color(0xFFEF4444).copy(alpha = 0.7f)) else null,
                 elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
@@ -277,7 +312,7 @@ fun JomaTkScreen(
                                         },
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.Bold,
-                                        color = Color(0xFFDC2626)
+                                        color = if (isDark) Color(0xFFFCA5A5) else Color(0xFFDC2626)
                                     )
                                 } else {
                                     Text(
@@ -296,7 +331,7 @@ fun JomaTkScreen(
                                         Spacer(modifier = Modifier.width(4.dp))
                                         IconButton(
                                             onClick = { memberToEditPhone = member },
-                                            modifier = Modifier.size(22.dp)
+                                            modifier = Modifier.size(26.dp)
                                         ) {
                                             Icon(
                                                 imageVector = Icons.Default.Edit,
@@ -357,7 +392,6 @@ fun JomaTkScreen(
                             .padding(12.dp),
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        // Left: Cash Deposited
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = if (language == Language.BENGALI) "💵 জমা দেওয়া টাকা (Joma)" else "💵 Cash Deposited",
@@ -373,7 +407,6 @@ fun JomaTkScreen(
                             )
                         }
 
-                        // Right: Consumed Cost
                         Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.End) {
                             Text(
                                 text = if (language == Language.BENGALI) "🍲 মোট খাওয়া খরচ (Cost)" else "🍲 Consumed Cost",
@@ -398,14 +431,26 @@ fun JomaTkScreen(
                         }
                     }
 
-                    // Admin-only: Add / Edit Joma Tk
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    // Immutable Member Cash Deposit History (Visible to both Members & Admin; undeletable)
+                    MemberDepositHistorySection(
+                        memberId = member.id,
+                        depositType = DEPOSIT_TYPE_CASH,
+                        records = depositHistories,
+                        lastResetAt = lastResetAt,
+                        language = language
+                    )
+
+                    // Admin-only: Add Cash Deposit (Additive only, overwrite removed)
                     if (isAdmin) {
-                        Spacer(modifier = Modifier.height(12.dp))
+                        Spacer(modifier = Modifier.height(10.dp))
                         Button(
-                            onClick = { memberToUpdateDeposit = memSummary },
+                            onClick = { memberToAddDeposit = memSummary },
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(44.dp),
+                                .height(46.dp)
+                                .testTag("add_cash_deposit_btn_${member.id}"),
                             shape = RoundedCornerShape(10.dp),
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = Color(0xFF059669),
@@ -413,11 +458,11 @@ fun JomaTkScreen(
                             ),
                             border = BorderStroke(1.dp, Color(0xFF34D399))
                         ) {
-                            Icon(Icons.Default.Payments, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = if (language == Language.BENGALI) "টাকা জমা যোগ / এডিট" else "Update Deposit",
-                                fontSize = 12.5.sp,
+                                text = if (language == Language.BENGALI) "নতুন টাকা যোগ (+)" else "Add Cash Deposit (+)",
+                                fontSize = 13.sp,
                                 fontWeight = FontWeight.Bold
                             )
                         }
@@ -427,16 +472,16 @@ fun JomaTkScreen(
         }
     }
 
-    // Interactive Dialog: Add / Update Cash Deposit
-    if (memberToUpdateDeposit != null) {
-        val memSummary = memberToUpdateDeposit!!
+    // Additive-Only Dialog: Add New Cash Deposit
+    if (memberToAddDeposit != null) {
+        val memSummary = memberToAddDeposit!!
         val member = memSummary.member
-        var mode by remember { mutableStateOf("add") } // "add" = add to existing, "set" = set total
         var amountInput by remember { mutableStateOf("") }
+        var noteInput by remember { mutableStateOf("") }
         var inputError by remember { mutableStateOf<String?>(null) }
 
         AlertDialog(
-            onDismissRequest = { memberToUpdateDeposit = null },
+            onDismissRequest = { memberToAddDeposit = null },
             icon = {
                 Icon(
                     imageVector = Icons.Default.Payments,
@@ -448,86 +493,23 @@ fun JomaTkScreen(
             title = {
                 Text(
                     text = if (language == Language.BENGALI)
-                        "${member.name} এর জমা টাকা"
+                        "${member.name}-এর নতুন টাকা যোগ (+)"
                     else
-                        "Cash Deposit for ${member.name}",
+                        "Add Cash Deposit for ${member.name}",
                     fontWeight = FontWeight.Bold
                 )
             },
             text = {
-                Column {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
                         text = if (language == Language.BENGALI)
-                            "বর্তমানে জমা আছে: ৳${String.format(Locale.US, "%.2f", member.cashDeposits)}"
+                            "বর্তমানে মোট জমা: ৳${String.format(Locale.US, "%.2f", member.cashDeposits)}"
                         else
-                            "Current Deposit: ৳${String.format(Locale.US, "%.2f", member.cashDeposits)}",
+                            "Current Total Deposit: ৳${String.format(Locale.US, "%.2f", member.cashDeposits)}",
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.SemiBold,
                         color = EmeraldPrimary
                     )
-
-                    Spacer(modifier = Modifier.height(12.dp))
-
-                    // Mode Selector: Add to existing vs Set total
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        OutlinedButton(
-                            onClick = { mode = "add" },
-                            modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(8.dp),
-                            colors = if (mode == "add") {
-                                ButtonDefaults.outlinedButtonColors(
-                                    containerColor = Color(0xFF059669),
-                                    contentColor = Color.White
-                                )
-                            } else {
-                                ButtonDefaults.outlinedButtonColors(
-                                    containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                                    contentColor = MaterialTheme.colorScheme.onSurface
-                                )
-                            },
-                            border = BorderStroke(
-                                width = if (mode == "add") 1.5.dp else 1.dp,
-                                color = if (mode == "add") Color(0xFF34D399) else MaterialTheme.colorScheme.outline
-                            )
-                        ) {
-                            Text(
-                                text = if (language == Language.BENGALI) "নতুন টাকা যোগ (+)" else "Add (+)",
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 12.sp
-                            )
-                        }
-                        OutlinedButton(
-                            onClick = { mode = "set" },
-                            modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(8.dp),
-                            colors = if (mode == "set") {
-                                ButtonDefaults.outlinedButtonColors(
-                                    containerColor = Color(0xFF2563EB),
-                                    contentColor = Color.White
-                                )
-                            } else {
-                                ButtonDefaults.outlinedButtonColors(
-                                    containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                                    contentColor = MaterialTheme.colorScheme.onSurface
-                                )
-                            },
-                            border = BorderStroke(
-                                width = if (mode == "set") 1.5.dp else 1.dp,
-                                color = if (mode == "set") Color(0xFF60A5FA) else MaterialTheme.colorScheme.outline
-                            )
-                        ) {
-                            Text(
-                                text = if (language == Language.BENGALI) "মোট জমা পরিবর্তন" else "Set Total",
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 12.sp
-                            )
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(10.dp))
 
                     OutlinedTextField(
                         value = amountInput,
@@ -537,29 +519,43 @@ fun JomaTkScreen(
                         },
                         label = {
                             Text(
-                                if (mode == "add") {
-                                    if (language == Language.BENGALI) "নতুন জমা দেওয়ার পরিমাণ (৳)" else "Amount to Add (৳)"
-                                } else {
-                                    if (language == Language.BENGALI) "সংশোধিত মোট জমা টাকা (৳)" else "New Total Deposit (৳)"
-                                }
+                                if (language == Language.BENGALI) "নতুন জমা দেওয়ার পরিমাণ (৳) *"
+                                else "New Cash Amount to Add (৳) *"
                             )
                         },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         singleLine = true,
                         isError = inputError != null,
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("cash_deposit_amount_input")
+                    )
+
+                    OutlinedTextField(
+                        value = noteInput,
+                        onValueChange = { noteInput = it },
+                        label = {
+                            Text(
+                                if (language == Language.BENGALI) "মন্তব্য / নোট (ঐচ্ছিক)"
+                                else "Note (Optional)"
+                            )
+                        },
+                        placeholder = {
+                            Text(if (language == Language.BENGALI) "যেমন: ২য় কিস্তি / বিকাশ" else "e.g. 2nd installment")
+                        },
+                        singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("cash_deposit_note_input")
                     )
 
                     if (inputError != null) {
                         Text(text = inputError!!, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                     }
 
-                    // Calculation preview
-                    val parsed = amountInput.toDoubleOrNull() ?: 0.0
-                    val projectedTotal = if (mode == "add") member.cashDeposits + parsed else parsed
+                    val parsed = (amountInput.toDoubleOrNull() ?: 0.0).coerceAtLeast(0.0)
+                    val projectedTotal = member.cashDeposits + parsed
                     val projectedBalance = projectedTotal - memSummary.totalCost
-
-                    Spacer(modifier = Modifier.height(10.dp))
 
                     Card(
                         shape = RoundedCornerShape(8.dp),
@@ -569,7 +565,7 @@ fun JomaTkScreen(
                         Column(modifier = Modifier.padding(10.dp)) {
                             Text(
                                 text = if (language == Language.BENGALI)
-                                    "আপডেটের পর মোট জমা হবে: ৳${String.format(Locale.US, "%.0f", projectedTotal)}"
+                                    "যোগ করার পর মোট জমা: ৳${String.format(Locale.US, "%.0f", projectedTotal)}"
                                 else
                                     "Projected Total Deposit: ৳${String.format(Locale.US, "%.0f", projectedTotal)}",
                                 fontWeight = FontWeight.Bold,
@@ -577,10 +573,10 @@ fun JomaTkScreen(
                             )
                             Text(
                                 text = if (projectedBalance >= 0) {
-                                    if (language == Language.BENGALI) "👉 সদস্য ফেরত পাবে (Back Pabe): +৳${String.format(Locale.US, "%.0f", projectedBalance)}"
+                                    if (language == Language.BENGALI) "👉 সদস্য ফেরত পাবে: +৳${String.format(Locale.US, "%.0f", projectedBalance)}"
                                     else "Refund: +৳${String.format(Locale.US, "%.0f", projectedBalance)}"
                                 } else {
-                                    if (language == Language.BENGALI) "👉 ম্যানেজারকে দিতে হবে (Due): -৳${String.format(Locale.US, "%.0f", -projectedBalance)}"
+                                    if (language == Language.BENGALI) "👉 ম্যানেজারকে দিতে হবে: -৳${String.format(Locale.US, "%.0f", -projectedBalance)}"
                                     else "Due to Manager: -৳${String.format(Locale.US, "%.0f", -projectedBalance)}"
                                 },
                                 fontSize = 12.sp,
@@ -595,19 +591,19 @@ fun JomaTkScreen(
                 Button(
                     onClick = {
                         val parsed = amountInput.toDoubleOrNull()
-                        if (parsed == null || parsed < 0) {
-                            inputError = if (language == Language.BENGALI) "সঠিক টাকার পরিমাণ লিখুন" else "Enter valid amount"
+                        if (parsed == null || parsed <= 0.0) {
+                            inputError = if (language == Language.BENGALI) "সঠিক টাকার পরিমাণ (> ০) লিখুন" else "Enter valid amount (> 0)"
                         } else {
-                            val finalDeposit = if (mode == "add") member.cashDeposits + parsed else parsed
-                            pendingConfirmation = Pair(member, finalDeposit)
-                            memberToUpdateDeposit = null
+                            pendingConfirmation = PendingCashDeposit(member, parsed, noteInput.trim())
+                            memberToAddDeposit = null
                         }
                     },
                     colors = ButtonDefaults.buttonColors(
                         containerColor = Color(0xFF059669),
                         contentColor = Color.White
                     ),
-                    border = BorderStroke(1.dp, Color(0xFF34D399))
+                    border = BorderStroke(1.dp, Color(0xFF34D399)),
+                    modifier = Modifier.testTag("cash_deposit_continue_btn")
                 ) {
                     Text(
                         text = if (language == Language.BENGALI) "এগিয়ে যান" else "Continue",
@@ -616,16 +612,17 @@ fun JomaTkScreen(
                 }
             },
             dismissButton = {
-                TextButton(onClick = { memberToUpdateDeposit = null }) {
+                TextButton(onClick = { memberToAddDeposit = null }) {
                     Text(if (language == Language.BENGALI) "বাতিল" else "Cancel")
                 }
             }
         )
     }
 
-    // Confirmation Alert before saving deposit
+    // Confirmation Alert before saving cash deposit + immutable history
     if (pendingConfirmation != null) {
-        val (member, newDeposit) = pendingConfirmation!!
+        val pending = pendingConfirmation!!
+        val newTotal = pending.member.cashDeposits + pending.amountToAdd
         AlertDialog(
             onDismissRequest = { pendingConfirmation = null },
             icon = {
@@ -638,31 +635,31 @@ fun JomaTkScreen(
             },
             title = {
                 Text(
-                    text = if (language == Language.BENGALI) "জমা টাকা নিশ্চিতকরণ" else "Confirm Deposit",
+                    text = if (language == Language.BENGALI) "জমা টাকা নিশ্চিতকরণ" else "Confirm Cash Deposit",
                     fontWeight = FontWeight.Bold
                 )
             },
             text = {
                 Text(
                     text = if (language == Language.BENGALI)
-                        "আপনি কি নিশ্চিত যে '${member.name}' এর মোট জমা টাকা ৳${String.format(Locale.US, "%.0f", newDeposit)} হিসেবে সংরক্ষণ করতে চান?"
+                        "'${pending.member.name}'-এর জমায় +৳${String.format(Locale.US, "%.0f", pending.amountToAdd)} যোগ করে মোট ৳${String.format(Locale.US, "%.0f", newTotal)} করতে চান? এটি স্থায়ী হিস্ট্রিতে সেভ হবে এবং ডিলিট করা যাবে না।"
                     else
-                        "Are you sure you want to save total deposit for '${member.name}' as ৳${String.format(Locale.US, "%.0f", newDeposit)}?",
+                        "Add +৳${String.format(Locale.US, "%.0f", pending.amountToAdd)} to '${pending.member.name}' (New total: ৳${String.format(Locale.US, "%.0f", newTotal)})? This creates a permanent undeletable history entry.",
                     style = MaterialTheme.typography.bodyMedium
                 )
             },
             confirmButton = {
                 Button(
                     onClick = {
-                        val updated = member.copy(cashDeposits = newDeposit)
-                        onUpdateMemberDeposit(updated)
+                        onAddCashDeposit(pending.member, pending.amountToAdd, pending.note)
                         pendingConfirmation = null
                     },
                     colors = ButtonDefaults.buttonColors(
                         containerColor = Color(0xFF059669),
                         contentColor = Color.White
                     ),
-                    border = BorderStroke(1.dp, Color(0xFF34D399))
+                    border = BorderStroke(1.dp, Color(0xFF34D399)),
+                    modifier = Modifier.testTag("cash_deposit_confirm_save_btn")
                 ) {
                     Text(
                         text = if (language == Language.BENGALI) "হ্যাঁ, সংরক্ষণ করুন" else "Yes, Save",

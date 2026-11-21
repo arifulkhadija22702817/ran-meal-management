@@ -394,3 +394,107 @@ test("Manager: can manually update fullMealRate and partialMealRate; member cann
     })
   );
 });
+
+test("Deposit histories: manager can create CASH/RICE records; NOBODY can update or delete; member cannot create", async () => {
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    await context.firestore().collection("messes").doc(MESS_ID).set({
+      name: "Dhaka Student Mess",
+      currency: "BDT",
+      managerUid: MANAGER_UID,
+      managerEmail: "manager@test.com",
+      createdAt: new Date(Date.now() - 5000),
+    });
+  });
+
+  const managerDb = testEnv.authenticatedContext(MANAGER_UID, {
+    email: "manager@test.com",
+    email_verified: true,
+  }).firestore();
+  const memberDb = testEnv.authenticatedContext(MEMBER_UID, {
+    email: "member@test.com",
+    email_verified: true,
+  }).firestore();
+  const created = new Date(Date.now() - 1000);
+
+  // Manager can create CASH & RICE deposit history records
+  await assertSucceeds(
+    managerDb.collection("messes").doc(MESS_ID).collection("deposit_histories").doc("dep_1").set({
+      messId: MESS_ID,
+      memberId: "mem_1",
+      memberName: "Rafiq",
+      depositType: "CASH",
+      amount: 1500,
+      previousTotal: 1000,
+      newTotal: 2500,
+      date: "2026-11-21",
+      note: "2nd installment",
+      performedBy: "manager@test.com",
+      createdAt: created,
+    })
+  );
+
+  await assertSucceeds(
+    managerDb.collection("messes").doc(MESS_ID).collection("deposit_histories").doc("dep_2").set({
+      messId: MESS_ID,
+      memberId: "mem_1",
+      memberName: "Rafiq",
+      depositType: "RICE",
+      amount: 5,
+      previousTotal: 10,
+      newTotal: 15,
+      date: "2026-11-21",
+      note: "5 pots added",
+      performedBy: "manager@test.com",
+      createdAt: created,
+    })
+  );
+
+  // Member can READ deposit history
+  await assertSucceeds(
+    memberDb.collection("messes").doc(MESS_ID).collection("deposit_histories").doc("dep_1").get()
+  );
+
+  // Member CANNOT create deposit history
+  await assertFails(
+    memberDb.collection("messes").doc(MESS_ID).collection("deposit_histories").doc("dep_3").set({
+      messId: MESS_ID,
+      memberId: "mem_1",
+      memberName: "Rafiq",
+      depositType: "CASH",
+      amount: 500,
+      previousTotal: 2500,
+      newTotal: 3000,
+      date: "2026-11-21",
+      performedBy: "member@test.com",
+      createdAt: created,
+    })
+  );
+
+  // Reject negative or zero amount
+  await assertFails(
+    managerDb.collection("messes").doc(MESS_ID).collection("deposit_histories").doc("dep_bad").set({
+      messId: MESS_ID,
+      memberId: "mem_1",
+      memberName: "Rafiq",
+      depositType: "CASH",
+      amount: 0,
+      previousTotal: 2500,
+      newTotal: 2500,
+      date: "2026-11-21",
+      performedBy: "manager@test.com",
+      createdAt: created,
+    })
+  );
+
+  // NEITHER manager NOR member can update or delete deposit histories
+  await assertFails(
+    managerDb.collection("messes").doc(MESS_ID).collection("deposit_histories").doc("dep_1").update({ amount: 9999 })
+  );
+  await assertFails(
+    managerDb.collection("messes").doc(MESS_ID).collection("deposit_histories").doc("dep_1").delete()
+  );
+  await assertFails(
+    memberDb.collection("messes").doc(MESS_ID).collection("deposit_histories").doc("dep_1").delete()
+  );
+});
+

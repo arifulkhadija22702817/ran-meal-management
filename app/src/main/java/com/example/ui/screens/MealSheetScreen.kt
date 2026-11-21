@@ -628,9 +628,9 @@ fun MealSheetScreen(
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = if (language == Language.BENGALI)
-                                        "🔒 ২৪ ঘণ্টা অতিক্রান্ত — মিল শিট লক করা হয়েছে"
+                                        "🔒 ১ম আপডেট থেকে ২৪ ঘণ্টা অতিক্রান্ত — মিল শিট লক করা হয়েছে"
                                     else
-                                        "🔒 24h Passed — Meal sheet locked",
+                                        "🔒 24h Passed since 1st update — Meal sheet locked",
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 13.sp,
                                     color = Color(0xFF991B1B)
@@ -653,7 +653,7 @@ fun MealSheetScreen(
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
                                 text = AntiCorruptionPolicy.getLockStatusMessage(
-                                    currentDailyMeal?.updatedAt ?: currentDailyMeal?.createdAt,
+                                    AntiCorruptionPolicy.getMealLockAnchorTimestamp(currentDailyMeal),
                                     selectedDate,
                                     language == Language.BENGALI
                                 ),

@@ -62,7 +62,8 @@ service cloud.firestore {
              (!('partialMealRate' in data) || (data.partialMealRate is number && data.partialMealRate >= 0)) &&
              (!('createdAt' in data) || data.createdAt is timestamp) &&
              (!('updatedAt' in data) || data.updatedAt is timestamp) &&
-             (!('managerAssignedAt' in data) || data.managerAssignedAt is timestamp);
+             (!('managerAssignedAt' in data) || data.managerAssignedAt is timestamp) &&
+             (!('lastResetAt' in data) || data.lastResetAt == null || data.lastResetAt is timestamp);
     }
 
     function isValidMember(data) {
@@ -163,6 +164,20 @@ service cloud.firestore {
              data.status is string && data.status in ['PENDING', 'PARTIAL', 'PAID'] &&
              (!('createdAt' in data) || data.createdAt is timestamp) &&
              (!('updatedAt' in data) || data.updatedAt is timestamp);
+    }
+
+    function isValidDepositHistory(data) {
+      return data.messId is string && isValidId(data.messId) &&
+             data.memberId is string && isValidId(data.memberId) &&
+             data.memberName is string && data.memberName.size() >= 1 && data.memberName.size() <= 80 &&
+             data.depositType is string && data.depositType in ['CASH', 'RICE'] &&
+             data.amount is number && data.amount > 0 &&
+             data.previousTotal is number && data.previousTotal >= 0 &&
+             data.newTotal is number && data.newTotal >= data.previousTotal &&
+             data.date is string && data.date.size() >= 8 && data.date.size() <= 12 &&
+             (!('note' in data) || (data.note is string && data.note.size() <= 200)) &&
+             data.performedBy is string && data.performedBy.size() >= 1 && data.performedBy.size() <= 120 &&
+             (!('createdAt' in data) || data.createdAt is timestamp);
     }
 
     // -------------------------------------------------------------
@@ -282,7 +297,18 @@ service cloud.firestore {
                          isValidId(logId) &&
                          incoming().messId == messId &&
                          isValidAuditLog(incoming()) &&
-                         (incoming().performedBy.lower() == request.auth.token.email.lower() || incoming().performedBy == request.auth.uid);
+                         ((request.auth.token.email != null && incoming().performedBy.lower() == request.auth.token.email.lower()) || incoming().performedBy == request.auth.uid);
+        allow update, delete: if false;
+      }
+
+      // Immutable Cash & Rice Deposit History (Neither Admin nor Member can update or delete)
+      match /deposit_histories/{recordId} {
+        allow get, list: if isMessAuthorized(messId);
+        allow create: if isCurrentMessManager(messId) &&
+                         isValidId(recordId) &&
+                         incoming().messId == messId &&
+                         isValidDepositHistory(incoming()) &&
+                         ((request.auth.token.email != null && incoming().performedBy.lower() == request.auth.token.email.lower()) || incoming().performedBy == request.auth.uid);
         allow update, delete: if false;
       }
 

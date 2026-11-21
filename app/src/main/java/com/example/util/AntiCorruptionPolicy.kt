@@ -1,6 +1,7 @@
 package com.example.util
 
 import com.example.data.model.DailyMeal
+import com.example.data.model.DepositHistoryRecord
 import com.example.data.model.EggRecord
 import com.example.data.model.Expense
 import com.google.firebase.Timestamp
@@ -9,93 +10,131 @@ import com.google.firebase.Timestamp
  * 24-Hour Anti-Corruption Auto-Block Policy:
  *
  * Rules:
- * 1. When an admin creates or updates data (meal attendance, bazaar expense, egg record),
- *    a 24-hour active window begins from the moment of that update (updatedAt ?: createdAt).
- * 2. During those 24 hours, the admin can freely correct, adjust, or update that day's data.
- * 3. Exactly 24 hours after the last update, that day's data is AUTO-BLOCKED permanently
+ * 1. When an admin makes the 1st update to data (meal attendance, cash deposit, rice deposit,
+ *    bazaar expense, egg record), a 24-hour active window begins strictly from that 1st update
+ *    timestamp (`createdAt`).
+ * 2. Subsequent edits made within those 24 hours do NOT reset or extend the 24-hour window.
+ * 3. Exactly 24 hours after the 1st update (`createdAt`), the record is permanently AUTO-BLOCKED
  *    to prevent any retroactive tampering or corruption.
- * 4. If a date has no entry yet (not yet updated or logged), it is NOT blocked, allowing
- *    the admin to enter the data.
+ * 4. If a date has no entry yet (`createdAt == null`), it is NOT blocked, allowing the admin to enter data.
  */
 object AntiCorruptionPolicy {
     // 24 Hours in milliseconds
     const val LOCK_DURATION_MS: Long = 24 * 60 * 60 * 1000L
 
     /**
-     * Timestamp check: Checks if 24 hours have passed since the given timestamp.
+     * Timestamp check: Checks if 24 hours have passed since the 1st update timestamp.
      */
-    fun isTimestampLocked(timestamp: Timestamp?, fallbackDateStr: String? = null): Boolean {
+    fun isTimestampLocked(
+        timestamp: Timestamp?,
+        @Suppress("UNUSED_PARAMETER") fallbackDateStr: String? = null,
+        nowMs: Long = System.currentTimeMillis()
+    ): Boolean {
         if (timestamp == null) return false
-        val now = System.currentTimeMillis()
         val entryTime = timestamp.toDate().time
-        return (now - entryTime) >= LOCK_DURATION_MS
+        return (nowMs - entryTime) >= LOCK_DURATION_MS
     }
 
     /**
      * DailyMeal Auto-Block Check:
-     * - If no meal record has been created or updated yet: NOT locked (admin can enter data).
-     * - Auto-blocks 24 hours after the last update timestamp (updatedAt ?: createdAt).
+     * - If no meal record has been created yet: NOT locked (admin can enter data).
+     * - Auto-blocks strictly 24 hours after the 1st update timestamp (`createdAt ?: updatedAt`).
      */
-    fun isMealLocked(dailyMeal: DailyMeal?, selectedDate: String): Boolean {
+    fun isMealLocked(
+        dailyMeal: DailyMeal?,
+        @Suppress("UNUSED_PARAMETER") selectedDate: String,
+        nowMs: Long = System.currentTimeMillis()
+    ): Boolean {
         if (dailyMeal == null) return false
-        val lastUpdateTs = dailyMeal.updatedAt ?: dailyMeal.createdAt ?: return false
-        val now = System.currentTimeMillis()
-        val elapsed = now - lastUpdateTs.toDate().time
+        val firstUpdateTs = dailyMeal.createdAt ?: dailyMeal.updatedAt ?: return false
+        val elapsed = nowMs - firstUpdateTs.toDate().time
         return elapsed >= LOCK_DURATION_MS
     }
 
     /**
-     * Bazaar Expense Auto-Block Check:
-     * - Auto-blocks 24 hours after the expense was created or last updated.
+     * Returns the anchor timestamp (1st update) used for the DailyMeal 24h auto-lock countdown.
      */
-    fun isExpenseLocked(expense: Expense): Boolean {
-        val lastUpdateTs = expense.updatedAt ?: expense.createdAt ?: return false
-        val now = System.currentTimeMillis()
-        val elapsed = now - lastUpdateTs.toDate().time
+    fun getMealLockAnchorTimestamp(dailyMeal: DailyMeal?): Timestamp? {
+        return dailyMeal?.createdAt ?: dailyMeal?.updatedAt
+    }
+
+    /**
+     * Bazaar Expense Auto-Block Check:
+     * - Auto-blocks strictly 24 hours after the expense was 1st created (`createdAt ?: updatedAt`).
+     */
+    fun isExpenseLocked(
+        expense: Expense,
+        nowMs: Long = System.currentTimeMillis()
+    ): Boolean {
+        val firstUpdateTs = expense.createdAt ?: expense.updatedAt ?: return false
+        val elapsed = nowMs - firstUpdateTs.toDate().time
         return elapsed >= LOCK_DURATION_MS
     }
 
     /**
      * Egg Record Auto-Block Check:
-     * - Auto-blocks 24 hours after the egg record was created or last updated.
+     * - Auto-blocks strictly 24 hours after the egg record was 1st created (`createdAt ?: updatedAt`).
      */
-    fun isEggRecordLocked(record: EggRecord): Boolean {
-        val lastUpdateTs = record.updatedAt ?: record.createdAt ?: return false
-        val now = System.currentTimeMillis()
-        val elapsed = now - lastUpdateTs.toDate().time
+    fun isEggRecordLocked(
+        record: EggRecord,
+        nowMs: Long = System.currentTimeMillis()
+    ): Boolean {
+        val firstUpdateTs = record.createdAt ?: record.updatedAt ?: return false
+        val elapsed = nowMs - firstUpdateTs.toDate().time
         return elapsed >= LOCK_DURATION_MS
     }
 
     /**
-     * Calculates remaining time in milliseconds before the 24h auto-lock expires.
+     * Cash/Rice Deposit Record Auto-Block Check:
+     * - Deposit history entries are always non-deletable, and officially auto-lock
+     *   24 hours after the 1st update (`createdAt`).
+     */
+    fun isDepositRecordLocked(
+        record: DepositHistoryRecord,
+        nowMs: Long = System.currentTimeMillis()
+    ): Boolean {
+        val firstUpdateTs = record.createdAt ?: return false
+        val elapsed = nowMs - firstUpdateTs.toDate().time
+        return elapsed >= LOCK_DURATION_MS
+    }
+
+    /**
+     * Calculates remaining time in milliseconds before the 24h auto-lock expires from the 1st update.
      * Returns 0 if already locked.
      */
-    fun getRemainingTimeMs(timestamp: Timestamp?): Long {
+    fun getRemainingTimeMs(
+        timestamp: Timestamp?,
+        nowMs: Long = System.currentTimeMillis()
+    ): Long {
         if (timestamp == null) return LOCK_DURATION_MS
-        val now = System.currentTimeMillis()
-        val elapsed = now - timestamp.toDate().time
+        val elapsed = nowMs - timestamp.toDate().time
         return (LOCK_DURATION_MS - elapsed).coerceAtLeast(0L)
     }
 
     /**
-     * Returns a human-friendly status badge showing exact remaining time or auto-blocked status.
+     * Returns a human-friendly status badge showing exact remaining time from the 1st update
+     * or permanently auto-blocked status.
      */
-    fun getLockStatusMessage(timestamp: Timestamp?, fallbackDateStr: String?, isBengali: Boolean): String {
+    fun getLockStatusMessage(
+        timestamp: Timestamp?,
+        @Suppress("UNUSED_PARAMETER") fallbackDateStr: String?,
+        isBengali: Boolean,
+        nowMs: Long = System.currentTimeMillis()
+    ): String {
         if (timestamp == null) {
             return if (isBengali)
-                "🟢 সক্রিয় (ডাটা আপডেট করার পর থেকে ২৪ ঘণ্টার অটো-ব্লক কাউন্টডাউন শুরু হবে)"
+                "🟢 সক্রিয় (১ম আপডেট করার পর থেকে ২৪ ঘণ্টার অটো-ব্লক কাউন্টডাউন শুরু হবে)"
             else
-                "🟢 Active (24h auto-block countdown starts after update)"
+                "🟢 Active (24h auto-lock countdown starts on 1st update)"
         }
 
-        val now = System.currentTimeMillis()
-        val elapsed = now - timestamp.toDate().time
+        val elapsed = nowMs - timestamp.toDate().time
 
         if (elapsed >= LOCK_DURATION_MS) {
             return if (isBengali)
-                "🔒 ২৪ ঘণ্টা অতিক্রান্ত (দুর্নীতি রোধে এই দিনের ডাটা স্থায়ীভাবে অটো-ব্লক)"
+                "🔒 ১ম আপডেট থেকে ২৪ ঘণ্টা অতিক্রান্ত (স্থায়ীভাবে অটো-ব্লক)"
             else
-                "🔒 24h Passed (Auto-blocked permanently against corruption)"
+                "🔒 24h Passed since 1st update (Permanently Auto-Locked)"
         }
 
         val remainingMs = LOCK_DURATION_MS - elapsed
@@ -103,8 +142,8 @@ object AntiCorruptionPolicy {
         val remainingMins = (remainingMs / (1000 * 60)) % 60
 
         return if (isBengali)
-            "⏳ আপডেট পর ২৪ ঘণ্টার অটো-ব্লক হতে বাকি: ${remainingHours} ঘণ্টা ${remainingMins} মিনিট"
+            "⏳ ১ম আপডেট থেকে ২৪ ঘণ্টার অটো-লক হতে বাকি: ${remainingHours} ঘণ্টা ${remainingMins} মিনিট"
         else
-            "⏳ Auto-blocks in ${remainingHours}h ${remainingMins}m (Anti-Corruption)"
+            "⏳ Auto-locks ${remainingHours}h ${remainingMins}m after 1st update"
     }
 }

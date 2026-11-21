@@ -37,6 +37,11 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Warning
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material.icons.filled.Shield
+import com.example.data.model.MessBackup
+import com.example.ui.components.AdminDangerZoneSection
 import com.example.ui.components.AdminManualMealRateCard
 import com.example.ui.components.AdminPrivateLoansCard
 import com.example.ui.components.ChangeAdminPasswordDialog
@@ -49,6 +54,8 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -85,6 +92,15 @@ import com.example.ui.theme.EmeraldPrimary
 import java.text.SimpleDateFormat
 import java.util.Locale
 
+private enum class AuditFilterCategory(val bnLabel: String, val enLabel: String) {
+    ALL("সব আপডেট", "All"),
+    MEALS("মিল", "Meals"),
+    DEPOSITS("জমা ও চাউল", "Cash & Rice"),
+    BAZAAR("বাজার", "Bazaar"),
+    UTILITY_EGG("ইউটিলিটি ও ডিম", "Utility & Egg"),
+    SYSTEM("রিসেট ও সিস্টেম", "Reset & Admin")
+}
+
 @Composable
 fun AdminAuditScreen(
     mess: Mess?,
@@ -92,6 +108,7 @@ fun AdminAuditScreen(
     adminHistory: List<AdminHandoverRecord> = emptyList(),
     loans: List<LoanRecord> = emptyList(),
     members: List<Member> = emptyList(),
+    backups: List<MessBackup> = emptyList(),
     isAdmin: Boolean,
     language: Language,
     onTransferManager: (newEmail: String, note: String, onDone: (Boolean) -> Unit) -> Unit = { _, _, _ -> },
@@ -103,7 +120,10 @@ fun AdminAuditScreen(
     onSaveLoan: (LoanRecord, onDone: (Boolean, String) -> Unit) -> Unit = { _, _ -> },
     onRecordLoanRepayment: (LoanRecord, Double, onDone: (Boolean, String) -> Unit) -> Unit = { _, _, _ -> },
     onDeleteLoan: (String, onDone: (Boolean, String) -> Unit) -> Unit = { _, _ -> },
-    onDeleteMember: (memberId: String, memberName: String) -> Unit = { _, _ -> }
+    onDeleteMember: (memberId: String, memberName: String) -> Unit = { _, _ -> },
+    onResetData: (password: String, label: String, onComplete: (Boolean, String) -> Unit) -> Unit = { _, _, _ -> },
+    onRestoreBackup: (backupId: String, onComplete: (Boolean, String) -> Unit) -> Unit = { _, _ -> },
+    onCreateBackup: (label: String, onComplete: (Boolean, String) -> Unit) -> Unit = { _, _ -> }
 ) {
     val isFixedDaily = (mess?.calculationMode ?: CALCULATION_MODE_FIXED_DAILY) == CALCULATION_MODE_FIXED_DAILY
     var showTransferDialog by remember { mutableStateOf(false) }
@@ -111,6 +131,28 @@ fun AdminAuditScreen(
     var showMemberDeleteList by remember { mutableStateOf(true) }
     var memberSearchQuery by remember { mutableStateOf("") }
     var memberToDelete by remember { mutableStateOf<Member?>(null) }
+    var selectedAuditCategory by remember { mutableStateOf(AuditFilterCategory.ALL) }
+
+    val filteredAuditLogs = remember(auditLogs, selectedAuditCategory) {
+        when (selectedAuditCategory) {
+            AuditFilterCategory.ALL -> auditLogs
+            AuditFilterCategory.MEALS -> auditLogs.filter { it.action.contains("MEAL", ignoreCase = true) }
+            AuditFilterCategory.DEPOSITS -> auditLogs.filter {
+                it.action.contains("DEPOSIT", ignoreCase = true) || it.action.contains("CASH", ignoreCase = true) || it.action.contains("RICE", ignoreCase = true)
+            }
+            AuditFilterCategory.BAZAAR -> auditLogs.filter { it.action.contains("EXPENSE", ignoreCase = true) }
+            AuditFilterCategory.UTILITY_EGG -> auditLogs.filter {
+                it.action.contains("UTILITY", ignoreCase = true) || it.action.contains("EGG", ignoreCase = true)
+            }
+            AuditFilterCategory.SYSTEM -> auditLogs.filter {
+                it.action.contains("RESET", ignoreCase = true) ||
+                    it.action.contains("BACKUP", ignoreCase = true) ||
+                    it.action.contains("ADMIN", ignoreCase = true) ||
+                    it.action.contains("CALC", ignoreCase = true) ||
+                    it.action.contains("MEMBER", ignoreCase = true)
+            }
+        }
+    }
 
     val filteredMembersForDelete = remember(members, memberSearchQuery) {
         val q = memberSearchQuery.trim()
@@ -675,6 +717,17 @@ fun AdminAuditScreen(
                     }
                 }
             }
+
+            // Strictly Admin-Only Danger Zone: Full Cloud Auto-Backup, Reset & Restore
+            item {
+                AdminDangerZoneSection(
+                    backups = backups,
+                    language = language,
+                    onResetData = onResetData,
+                    onRestoreBackup = onRestoreBackup,
+                    onCreateBackup = onCreateBackup
+                )
+            }
         }
 
         // Section Title: Admin Handover History (মাসিক ম্যানেজার পরিবর্তনের ইতিহাস)
@@ -775,28 +828,86 @@ fun AdminAuditScreen(
             }
         }
 
-        // Section Title: Audit Trail
+        // Section Title: Immutable Admin Update History & Audit Trail
         item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(
-                    imageVector = Icons.Default.History,
-                    contentDescription = null,
-                    tint = EmeraldPrimary,
-                    modifier = Modifier.size(20.dp)
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(
-                    text = if (language == Language.ENGLISH) "Cloud Change History & Audit Logs" else "ক্লাউড পরিবর্তন হিস্ট্রি ও অডিট ট্রেইল",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold
-                )
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.History,
+                        contentDescription = null,
+                        tint = EmeraldPrimary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = if (language == Language.ENGLISH) "Admin Update History & Audit Logs" else "অ্যাডমিন আপডেট হিস্ট্রি ও অডিট ট্রেইল",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = Color(0xFF059669).copy(alpha = 0.12f),
+                    border = BorderStroke(1.dp, Color(0xFF10B981).copy(alpha = 0.5f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Shield,
+                            contentDescription = null,
+                            tint = Color(0xFF059669),
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = if (language == Language.BENGALI)
+                                "🔒 অপরিবর্তনীয় ইতিহাস: মিল, জমা টাকা, চাউলের স্টক, বাজার ও ইউটিলিটির সব আপডেট এখানে সেভ থাকে। অ্যাডমিন বা মেম্বার কেউ এই হিস্ট্রি ডিলিট বা এডিট করতে পারবেন না।"
+                            else
+                                "🔒 Immutable History: All Meal, Cash, Rice, Bazaar & Utility updates are permanently logged. Neither Admin nor Member can edit or delete.",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                }
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    AuditFilterCategory.entries.forEach { category ->
+                        val isSelected = selectedAuditCategory == category
+                        FilterChip(
+                            selected = isSelected,
+                            onClick = { selectedAuditCategory = category },
+                            label = {
+                                Text(
+                                    text = if (language == Language.BENGALI) category.bnLabel else category.enLabel,
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                    fontSize = 11.5.sp
+                                )
+                            },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = EmeraldPrimary,
+                                selectedLabelColor = Color.White
+                            ),
+                            modifier = Modifier.testTag("audit_filter_${category.name.lowercase()}")
+                        )
+                    }
+                }
             }
         }
 
-        if (auditLogs.isEmpty()) {
+        if (filteredAuditLogs.isEmpty()) {
             item {
                 Box(
                     modifier = Modifier
@@ -805,18 +916,27 @@ fun AdminAuditScreen(
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = if (language == Language.ENGLISH) "No audit actions logged yet." else "এখনও কোনো অডিট লগ নেই।",
+                        text = if (language == Language.ENGLISH) "No audit actions logged in this category yet." else "এই ক্যাটাগরিতে এখনও কোনো আপডেট হিস্ট্রি নেই।",
                         color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
                     )
                 }
             }
         }
 
-        // List of audit items
-        items(auditLogs) { log ->
+        // List of immutable audit items
+        items(filteredAuditLogs) { log ->
             val dateFormatted = log.timestamp?.toDate()?.let {
                 SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.US).format(it)
             } ?: "Just now"
+
+            val badgeColor = when {
+                log.action.contains("RESET", ignoreCase = true) || log.action.contains("DELETE", ignoreCase = true) -> Color(0xFFDC2626)
+                log.action.contains("CASH", ignoreCase = true) || log.action.contains("RICE", ignoreCase = true) -> Color(0xFF059669)
+                log.action.contains("MEAL", ignoreCase = true) -> Color(0xFF2563EB)
+                log.action.contains("EXPENSE", ignoreCase = true) -> Color(0xFFD97706)
+                log.action.contains("UTILITY", ignoreCase = true) || log.action.contains("EGG", ignoreCase = true) -> Color(0xFF7C3AED)
+                else -> AmberSecondary
+            }
 
             Card(
                 shape = RoundedCornerShape(12.dp),
@@ -832,14 +952,14 @@ fun AdminAuditScreen(
                         Box(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(6.dp))
-                                .background(AmberSecondary.copy(alpha = 0.15f))
+                                .background(badgeColor.copy(alpha = 0.15f))
                                 .padding(horizontal = 8.dp, vertical = 3.dp)
                         ) {
                             Text(
                                 text = log.action,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 11.sp,
-                                color = AmberSecondary
+                                color = badgeColor
                             )
                         }
                         Text(

@@ -5,6 +5,9 @@ import androidx.lifecycle.viewModelScope
 import com.example.data.model.AdminHandoverRecord
 import com.example.data.model.AuditLog
 import com.example.data.model.DailyMeal
+import com.example.data.model.DEPOSIT_TYPE_CASH
+import com.example.data.model.DEPOSIT_TYPE_RICE
+import com.example.data.model.DepositHistoryRecord
 import com.example.data.model.EggRecord
 import com.example.data.model.EggSummary
 import com.example.data.model.Expense
@@ -170,6 +173,15 @@ class MessViewModel(
         if (uid == null) flowOf(emptyList())
         else repository.observeEggRecords().catch { e ->
             android.util.Log.e("MessViewModel", "observeEggRecords flow error: ${e.message}", e)
+            emit(emptyList())
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val depositHistoriesState: StateFlow<List<DepositHistoryRecord>> = authUidFlow.flatMapLatest { uid ->
+        if (uid == null) flowOf(emptyList())
+        else repository.observeDepositHistory().catch { e ->
+            android.util.Log.e("MessViewModel", "observeDepositHistory flow error: ${e.message}", e)
             emit(emptyList())
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -834,6 +846,7 @@ class MessViewModel(
         val totalL = copiedMemberMeals.values.sumOf { it["l"] ?: 0.0 }
         val totalD = copiedMemberMeals.values.sumOf { it["d"] ?: 0.0 }
 
+        val existingDaily = dailyMealsState.value.firstOrNull { it.date == targetDate }
         val newDailyMeal = DailyMeal(
             id = targetDate,
             messId = MessRepository.DEFAULT_MESS_ID,
@@ -842,7 +855,8 @@ class MessViewModel(
             lunchCount = totalL,
             dinnerCount = totalD,
             memberMeals = copiedMemberMeals,
-            notes = if (silent) "Auto-copied from $prevDate" else "Manual-copied from $prevDate"
+            notes = if (silent) "Auto-copied from $prevDate" else "Manual-copied from $prevDate",
+            createdAt = existingDaily?.createdAt
         )
 
         viewModelScope.launch {
@@ -935,9 +949,9 @@ class MessViewModel(
         val existingDaily = dailyMealsState.value.firstOrNull { it.date == date }
         if (AntiCorruptionPolicy.isMealLocked(existingDaily, date)) {
             _userMessage.value = if (_currentLanguage.value == Language.BENGALI)
-                "🔒 আপডেট করার পর ২৪ ঘণ্টা অতিক্রান্ত হয়েছে! দুর্নীতি রোধের স্বার্থে এই দিনের মিল ডাটা অটো-ব্লক করা হয়েছে।"
+                "🔒 ১ম আপডেট থেকে ২৪ ঘণ্টা অতিক্রান্ত হয়েছে! দুর্নীতি রোধের স্বার্থে এই দিনের মিল ডাটা অটো-ব্লক করা হয়েছে।"
             else
-                "🔒 24 hours have passed since update! This day's meal data is auto-blocked."
+                "🔒 24 hours have passed since 1st update! This day's meal data is auto-blocked."
             return
         }
         viewModelScope.launch {
@@ -959,7 +973,8 @@ class MessViewModel(
                 lunchCount = totalL,
                 dinnerCount = totalD,
                 memberMeals = existingMeals,
-                notes = existingDaily?.notes ?: ""
+                notes = existingDaily?.notes ?: "",
+                createdAt = existingDaily?.createdAt
             )
 
             val result = repository.saveDailyMeal(updatedDailyMeal)
@@ -980,9 +995,9 @@ class MessViewModel(
         val existingDaily = dailyMealsState.value.firstOrNull { it.date == date }
         if (AntiCorruptionPolicy.isMealLocked(existingDaily, date)) {
             _userMessage.value = if (_currentLanguage.value == Language.BENGALI)
-                "🔒 আপডেট করার পর ২৪ ঘণ্টা অতিক্রান্ত হয়েছে! দুর্নীতি রোধের স্বার্থে এই দিনের মিল ডাটা অটো-ব্লক করা হয়েছে।"
+                "🔒 ১ম আপডেট থেকে ২৪ ঘণ্টা অতিক্রান্ত হয়েছে! দুর্নীতি রোধের স্বার্থে এই দিনের মিল ডাটা অটো-ব্লক করা হয়েছে।"
             else
-                "🔒 24 hours have passed since update! This day's meal data is auto-blocked."
+                "🔒 24 hours have passed since 1st update! This day's meal data is auto-blocked."
             return
         }
         viewModelScope.launch {
@@ -1014,7 +1029,8 @@ class MessViewModel(
                 lunchCount = totalL,
                 dinnerCount = totalD,
                 memberMeals = existingMeals,
-                notes = existingDaily?.notes ?: ""
+                notes = existingDaily?.notes ?: "",
+                createdAt = existingDaily?.createdAt
             )
 
             val result = repository.saveDailyMeal(updatedDailyMeal)
@@ -1024,6 +1040,68 @@ class MessViewModel(
                 } else {
                     if (turnOn) "Meal attendance turned ON" else "Meal attendance turned OFF"
                 }
+            }.onFailure { err ->
+                _userMessage.value = "Failed: ${err.message}"
+            }
+        }
+    }
+
+    fun addCashDeposit(member: Member, amountToAdd: Double, note: String = "") {
+        if (!requireAdminOrShowError()) return
+        if (amountToAdd <= 0.0) {
+            _userMessage.value = if (_currentLanguage.value == Language.BENGALI)
+                "সঠিক টাকার পরিমাণ (> ০) লিখুন"
+            else
+                "Enter a valid amount (> 0)"
+            return
+        }
+        val messId = messState.value?.id?.ifBlank { MessRepository.DEFAULT_MESS_ID } ?: MessRepository.DEFAULT_MESS_ID
+        viewModelScope.launch {
+            _isOperationLoading.value = true
+            val result = repository.addMemberDeposit(
+                messId = messId,
+                memberId = member.id,
+                depositType = DEPOSIT_TYPE_CASH,
+                amountToAdd = amountToAdd,
+                note = note
+            )
+            _isOperationLoading.value = false
+            result.onSuccess {
+                _userMessage.value = if (_currentLanguage.value == Language.BENGALI)
+                    "✅ ${member.name}-এর নামে ৳${String.format(Locale.US, "%.0f", amountToAdd)} জমা যোগ হয়েছে (হিস্ট্রিতে সংরক্ষিত)"
+                else
+                    "✅ Added ৳${String.format(Locale.US, "%.0f", amountToAdd)} for ${member.name} (saved to immutable history)"
+            }.onFailure { err ->
+                _userMessage.value = "Failed: ${err.message}"
+            }
+        }
+    }
+
+    fun addRiceDeposit(member: Member, potsToAdd: Double, note: String = "") {
+        if (!requireAdminOrShowError()) return
+        if (potsToAdd <= 0.0) {
+            _userMessage.value = if (_currentLanguage.value == Language.BENGALI)
+                "সঠিক চাউলের পটের সংখ্যা (> ০) লিখুন"
+            else
+                "Enter a valid pot count (> 0)"
+            return
+        }
+        val messId = messState.value?.id?.ifBlank { MessRepository.DEFAULT_MESS_ID } ?: MessRepository.DEFAULT_MESS_ID
+        viewModelScope.launch {
+            _isOperationLoading.value = true
+            val result = repository.addMemberDeposit(
+                messId = messId,
+                memberId = member.id,
+                depositType = DEPOSIT_TYPE_RICE,
+                amountToAdd = potsToAdd,
+                note = note
+            )
+            _isOperationLoading.value = false
+            result.onSuccess {
+                _userMessage.value = if (_currentLanguage.value == Language.BENGALI)
+                    "✅ ${member.name}-এর নামে ${String.format(Locale.US, "%.1f", potsToAdd)} পট চাউল যোগ হয়েছে (হিস্ট্রিতে সংরক্ষিত)"
+                else
+                    "✅ Added ${String.format(Locale.US, "%.1f", potsToAdd)} pots for ${member.name} (saved to immutable history)"
             }.onFailure { err ->
                 _userMessage.value = "Failed: ${err.message}"
             }

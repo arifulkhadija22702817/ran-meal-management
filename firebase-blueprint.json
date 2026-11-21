@@ -15,7 +15,8 @@
         "fullMealRate": { "type": "number", "description": "Manual full daily meal rate in BDT (defaults to 0.0 when unset)" },
         "partialMealRate": { "type": "number", "description": "Manual half/partial daily meal rate in BDT (defaults to 0.0 when unset)" },
         "createdAt": { "type": "string", "format": "date-time", "description": "Creation timestamp FieldValue.serverTimestamp()" },
-        "updatedAt": { "type": "string", "format": "date-time", "description": "Update timestamp FieldValue.serverTimestamp()" }
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Update timestamp FieldValue.serverTimestamp()" },
+        "lastResetAt": { "type": "string", "format": "date-time", "description": "Timestamp of last full mess cycle reset" }
       },
       "required": ["name", "managerUid", "managerEmail", "createdAt"]
     },
@@ -116,6 +117,25 @@
         "updatedAt": { "type": "string", "format": "date-time", "description": "Update timestamp FieldValue.serverTimestamp()" }
       },
       "required": ["messId", "borrowerName", "amount", "paidAmount", "date", "status", "createdAt"]
+    },
+    "DepositHistoryRecord": {
+      "title": "DepositHistoryRecord",
+      "description": "Immutable per-member cash or rice pot deposit history record",
+      "type": "object",
+      "properties": {
+        "messId": { "type": "string", "description": "Reference to parent mess" },
+        "memberId": { "type": "string", "description": "Target member ID" },
+        "memberName": { "type": "string", "description": "Member name at time of deposit" },
+        "depositType": { "type": "string", "enum": ["CASH", "RICE"], "description": "Deposit category" },
+        "amount": { "type": "number", "description": "Added cash BDT or rice pots (> 0)" },
+        "previousTotal": { "type": "number", "description": "Member total before addition" },
+        "newTotal": { "type": "number", "description": "Member total after addition" },
+        "date": { "type": "string", "description": "Deposit date YYYY-MM-DD" },
+        "note": { "type": "string", "description": "Optional note" },
+        "performedBy": { "type": "string", "description": "Manager email or UID" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp" }
+      },
+      "required": ["messId", "memberId", "memberName", "depositType", "amount", "previousTotal", "newTotal", "date", "performedBy", "createdAt"]
     }
   },
   "firestore": {
@@ -146,6 +166,10 @@
     "/messes/{messId}/loans/{loanId}": {
       "schema": { "$ref": "#/entities/LoanRecord" },
       "description": "Admin-only private money lending records"
+    },
+    "/messes/{messId}/deposit_histories/{recordId}": {
+      "schema": { "$ref": "#/entities/DepositHistoryRecord" },
+      "description": "Immutable cash and rice deposit histories per member"
     }
   }
 }
