@@ -43,16 +43,85 @@ class MessRepository(
         private const val TAG = "MessRepository"
         const val DEFAULT_MESS_ID = "main_mess"
 
+        private const val PBKDF2_PREFIX_SHA256 = "pbkdf2_sha256"
+        private const val PBKDF2_PREFIX_SHA1 = "pbkdf2_sha1"
+        private const val PBKDF2_ITERATIONS = 100_000
+        private const val PBKDF2_KEY_BITS = 256
+        private val secureRandom = java.security.SecureRandom()
+
         fun hashAdminPassword(password: String): String {
-            val digest = java.security.MessageDigest.getInstance("SHA-256")
-            val hashBytes = digest.digest(password.trim().toByteArray(Charsets.UTF_8))
-            return hashBytes.joinToString("") { "%02x".format(it) }
+            val clean = password.trim()
+            val salt = ByteArray(16).also { secureRandom.nextBytes(it) }
+            val spec = javax.crypto.spec.PBEKeySpec(
+                clean.toCharArray(),
+                salt,
+                PBKDF2_ITERATIONS,
+                PBKDF2_KEY_BITS
+            )
+            val (prefix, algorithm) = try {
+                javax.crypto.SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
+                PBKDF2_PREFIX_SHA256 to "PBKDF2WithHmacSHA256"
+            } catch (_: java.security.NoSuchAlgorithmException) {
+                PBKDF2_PREFIX_SHA1 to "PBKDF2WithHmacSHA1"
+            }
+            val factory = javax.crypto.SecretKeyFactory.getInstance(algorithm)
+            val derived = factory.generateSecret(spec).encoded
+            spec.clearPassword()
+            val saltHex = salt.joinToString("") { "%02x".format(it) }
+            val hashHex = derived.joinToString("") { "%02x".format(it) }
+            return "$prefix$$PBKDF2_ITERATIONS$$saltHex$$hashHex"
+        }
+
+        private fun hexToBytes(hex: String): ByteArray? {
+            if (hex.length % 2 != 0) return null
+            return try {
+                ByteArray(hex.length / 2) { i ->
+                    hex.substring(i * 2, i * 2 + 2).toInt(16).toByte()
+                }
+            } catch (_: Exception) {
+                null
+            }
         }
 
         fun verifyPasswordHash(input: String, stored: String): Boolean {
             if (stored.isBlank() || input.isBlank()) return false
-            val hashedInput = hashAdminPassword(input)
-            return hashedInput.equals(stored, ignoreCase = true)
+            val cleanInput = input.trim()
+            val trimmedStored = stored.trim()
+            if (trimmedStored.startsWith("$PBKDF2_PREFIX_SHA256$") || trimmedStored.startsWith("$PBKDF2_PREFIX_SHA1$")) {
+                val parts = trimmedStored.split("$")
+                if (parts.size != 4) return false
+                val algo = if (parts[0] == PBKDF2_PREFIX_SHA256) "PBKDF2WithHmacSHA256" else "PBKDF2WithHmacSHA1"
+                val iterations = parts[1].toIntOrNull()?.coerceIn(10_000, 500_000) ?: return false
+                val salt = hexToBytes(parts[2]) ?: return false
+                val expectedHash = hexToBytes(parts[3]) ?: return false
+                val spec = javax.crypto.spec.PBEKeySpec(
+                    cleanInput.toCharArray(),
+                    salt,
+                    iterations,
+                    expectedHash.size * 8
+                )
+                return try {
+                    val factory = javax.crypto.SecretKeyFactory.getInstance(algo)
+                    val actualHash = factory.generateSecret(spec).encoded
+                    java.security.MessageDigest.isEqual(actualHash, expectedHash)
+                } catch (_: Exception) {
+                    false
+                } finally {
+                    spec.clearPassword()
+                }
+            }
+            // Legacy salted/unsalted 64-char SHA-256 hex compatibility
+            val digest = java.security.MessageDigest.getInstance("SHA-256")
+            val hashBytes = digest.digest(cleanInput.toByteArray(Charsets.UTF_8))
+            val expectedBytes = hexToBytes(trimmedStored.lowercase(Locale.US)) ?: return false
+            return java.security.MessageDigest.isEqual(hashBytes, expectedBytes)
+        }
+
+        fun computeSessionDigest(uid: String, passwordHash: String): String {
+            if (uid.isBlank() || passwordHash.isBlank()) return ""
+            val digest = java.security.MessageDigest.getInstance("SHA-256")
+            val bytes = digest.digest("messmate_session:$uid:$passwordHash".toByteArray(Charsets.UTF_8))
+            return bytes.joinToString("") { "%02x".format(it) }
         }
 
         fun create(context: Context): MessRepository {
@@ -86,10 +155,12 @@ class MessRepository(
     }
 
     fun saveAdminSession(uid: String, email: String, passwordHash: String) {
+        val digest = computeSessionDigest(uid, passwordHash)
         prefs?.edit()
             ?.putString("admin_uid", uid)
             ?.putString("admin_email", email.trim().lowercase())
-            ?.putString("admin_pw_hash", passwordHash)
+            ?.putString("admin_session_digest", digest)
+            ?.remove("admin_pw_hash")
             ?.putBoolean("admin_active", true)
             ?.apply()
     }
@@ -100,20 +171,23 @@ class MessRepository(
         if (!active) return null
         val savedUid = prefs.getString("admin_uid", "") ?: ""
         val savedEmail = prefs.getString("admin_email", "") ?: ""
-        val savedHash = prefs.getString("admin_pw_hash", "") ?: ""
+        val savedDigest = prefs.getString("admin_session_digest", "") ?: ""
+        if (savedDigest.isBlank()) return null
         val cleanEmail = email.trim().lowercase()
-        return if ((savedUid == uid || savedEmail.equals(cleanEmail, ignoreCase = true)) &&
-            savedEmail.equals(cleanEmail, ignoreCase = true)
-        ) {
-            Pair(savedEmail, savedHash)
+        return if (savedUid == uid && savedEmail.equals(cleanEmail, ignoreCase = true)) {
+            Pair(savedEmail, savedDigest)
         } else {
             null
         }
     }
 
     fun updateSavedAdminPasswordHash(newPasswordHash: String) {
-        if (prefs?.getBoolean("admin_active", false) == true) {
-            prefs.edit().putString("admin_pw_hash", newPasswordHash).apply()
+        val uid = prefs?.getString("admin_uid", "") ?: ""
+        if (prefs?.getBoolean("admin_active", false) == true && uid.isNotBlank()) {
+            prefs.edit()
+                .putString("admin_session_digest", computeSessionDigest(uid, newPasswordHash))
+                .remove("admin_pw_hash")
+                .apply()
         }
     }
 
@@ -141,7 +215,7 @@ class MessRepository(
 
     private fun requireUserId(): String {
         return auth.currentUser?.uid
-            ?: "manager_placeholder"
+            ?: throw IllegalStateException("Authentication required")
     }
 
     /**
@@ -199,9 +273,17 @@ class MessRepository(
             val snapshot = docRef.get().await()
             if (snapshot.exists()) {
                 val existingMess = snapshot.toObject(Mess::class.java)!!
-                // Ensure current user is in authorized_members as MEMBER
+                val isManagerCaller = existingMess.managerUid == uid ||
+                    (email.isNotBlank() && existingMess.managerEmail.equals(email, ignoreCase = true))
+                // Ensure current user is in authorized_members without downgrading an active manager
                 try {
-                    ensureUserAuthorized(messId, uid, email)
+                    ensureUserAuthorized(
+                        messId = messId,
+                        uid = uid,
+                        email = email,
+                        displayName = auth.currentUser?.displayName ?: "",
+                        role = if (isManagerCaller) "MANAGER" else "MEMBER"
+                    )
                 } catch (e: Exception) {
                     Log.w(TAG, "ensureUserAuthorized notice: ${e.message}")
                 }
@@ -377,11 +459,22 @@ class MessRepository(
                     )
                 ).await()
             }
+            val messSnap = try {
+                db.collection("messes").document(DEFAULT_MESS_ID).get().await()
+            } catch (_: Exception) {
+                null
+            }
+            val currentEmail = (user.email ?: "").trim().lowercase()
+            val mgrUid = messSnap?.getString("managerUid") ?: ""
+            val mgrEmail = (messSnap?.getString("managerEmail") ?: "").trim().lowercase()
+            val isManager = mgrUid == user.uid ||
+                (mgrEmail.isNotBlank() && !mgrEmail.contains("placeholder") && mgrEmail.equals(currentEmail, ignoreCase = true))
             ensureUserAuthorized(
                 messId = DEFAULT_MESS_ID,
                 uid = user.uid,
                 email = user.email ?: "",
-                displayName = user.displayName ?: ""
+                displayName = user.displayName ?: "",
+                role = if (isManager) "MANAGER" else "MEMBER"
             )
             Result.success(Unit)
         } catch (e: Exception) {
@@ -587,15 +680,15 @@ class MessRepository(
                 )
                 messRef.set(newMess).await()
             } else {
-                val currentManagerEmail = snapshot.getString("managerEmail") ?: ""
+                val currentManagerEmail = (snapshot.getString("managerEmail") ?: "").trim().lowercase()
                 val currentManagerUid = snapshot.getString("managerUid") ?: ""
-                val currentStoredPassword = snapshot.getString("adminPassword") ?: ""
-                val canClaim = currentManagerEmail.isBlank() ||
-                        currentManagerUid.isBlank() ||
-                        currentManagerUid == "manager_placeholder" ||
-                        currentManagerEmail.contains("placeholder") ||
-                        currentStoredPassword.isBlank() ||
-                        currentManagerEmail.equals(email, ignoreCase = true)
+                val hasRealManagerEmail = currentManagerEmail.isNotBlank() && !currentManagerEmail.contains("placeholder")
+                val hasRealManagerUid = currentManagerUid.isNotBlank() &&
+                    currentManagerUid != "manager_placeholder" &&
+                    !currentManagerUid.startsWith("pending_")
+                val canClaim = (!hasRealManagerEmail && !hasRealManagerUid) ||
+                    (hasRealManagerEmail && currentManagerEmail.equals(email, ignoreCase = true)) ||
+                    (hasRealManagerUid && currentManagerUid == uid)
 
                 if (!canClaim) {
                     return Result.failure(SecurityException("মেসের একজন অ্যাডমিন ($currentManagerEmail) ইতিমধ্যে নিবন্ধিত আছেন।"))
@@ -670,10 +763,15 @@ class MessRepository(
             if (!snap.exists()) {
                 return Result.success(false)
             }
+            val storedEmail = (snap.getString("managerEmail") ?: "").trim().lowercase()
+            if (storedEmail.isNotBlank() && !storedEmail.contains("placeholder") && !storedEmail.equals(email, ignoreCase = true)) {
+                return Result.failure(SecurityException("শুধুমাত্র নিবন্ধিত অ্যাডমিন জিমেইল ($storedEmail) অ্যাক্সেস নিতে পারবেন।"))
+            }
+
             val stored = snap.getString("adminPassword") ?: ""
 
             if (stored.isBlank()) {
-                // If password is not set yet in database, first time setup:
+                // First-time setup (only allowed for unassigned mess or the designated managerEmail):
                 // Validate 8-12 chars (letter + number + special char)
                 val (valid, errorMsg) = com.example.util.AdminPasswordValidator.validate(clean)
                 if (!valid) {
@@ -700,11 +798,6 @@ class MessRepository(
                     messId = messId
                 )
                 return Result.success(true)
-            }
-
-            val storedEmail = (snap.getString("managerEmail") ?: "").trim().lowercase()
-            if (storedEmail.isNotBlank() && !storedEmail.contains("placeholder") && !storedEmail.equals(email, ignoreCase = true)) {
-                return Result.failure(SecurityException("শুধুমাত্র নিবন্ধিত অ্যাডমিন জিমেইল ($storedEmail) অ্যাক্সেস নিতে পারবেন।"))
             }
 
             if (clean.isBlank()) {
@@ -755,9 +848,17 @@ class MessRepository(
             if (!snap.exists()) {
                 return Result.failure(IllegalStateException("Mess not found"))
             }
+            val storedEmail = (snap.getString("managerEmail") ?: "").trim().lowercase()
+            val storedUid = snap.getString("managerUid") ?: ""
+            val userEmail = (user.email ?: "").trim().lowercase()
+            val callerIsManager = storedUid == user.uid ||
+                (storedEmail.isNotBlank() && !storedEmail.contains("placeholder") && storedEmail.equals(userEmail, ignoreCase = true))
+            if (!callerIsManager) {
+                return Result.failure(SecurityException("শুধুমাত্র নিবন্ধিত অ্যাডমিন পাসওয়ার্ড পরিবর্তন করতে পারবেন"))
+            }
             val stored = snap.getString("adminPassword") ?: ""
-            if (stored.isNotBlank() && oldPassword != null && oldPassword.isNotBlank()) {
-                if (!verifyPasswordHash(oldPassword, stored)) {
+            if (stored.isNotBlank()) {
+                if (oldPassword.isNullOrBlank() || !verifyPasswordHash(oldPassword, stored)) {
                     return Result.failure(IllegalArgumentException("ভুল বর্তমান পাসওয়ার্ড! (Incorrect current password)"))
                 }
             }
@@ -830,7 +931,7 @@ class MessRepository(
                 )
             ).await()
 
-            ensureUserAuthorized(messId, uid, email, user.displayName ?: email)
+            ensureUserAuthorized(messId, uid, email, user.displayName ?: email, "MANAGER")
             saveAdminSession(uid, email, newHash)
             logAudit(
                 action = "RECOVER_ADMIN_PASSWORD",

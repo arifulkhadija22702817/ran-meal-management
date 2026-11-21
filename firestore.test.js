@@ -498,3 +498,196 @@ test("Deposit histories: manager can create CASH/RICE records; NOBODY can update
   );
 });
 
+test("Security: non-manager CANNOT hijack mess or overwrite managerUid/managerEmail; unclaimed mess can be claimed once", async () => {
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    await context.firestore().collection("messes").doc(MESS_ID).set({
+      name: "Dhaka Student Mess",
+      currency: "BDT",
+      managerUid: MANAGER_UID,
+      managerEmail: "manager@test.com",
+      createdAt: new Date(Date.now() - 5000),
+    });
+    await context.firestore().collection("messes").doc("unclaimed_mess").set({
+      name: "New Mess",
+      currency: "BDT",
+      managerUid: "",
+      managerEmail: "",
+      createdAt: new Date(Date.now() - 5000),
+    });
+  });
+
+  const attackerDb = testEnv.authenticatedContext(MEMBER_UID, {
+    email: "attacker@test.com",
+    email_verified: true,
+  }).firestore();
+  const managerDb = testEnv.authenticatedContext(MANAGER_UID, {
+    email: "manager@test.com",
+    email_verified: true,
+  }).firestore();
+
+  // Attacker CANNOT overwrite managerUid/managerEmail on already-managed mess
+  await assertFails(
+    attackerDb.collection("messes").doc(MESS_ID).update({
+      managerUid: MEMBER_UID,
+      managerEmail: "attacker@test.com",
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+
+  // Attacker CANNOT claim using pending_* fake bypass when real manager exists
+  await assertFails(
+    attackerDb.collection("messes").doc(MESS_ID).update({
+      calculationMode: "BAZAAR_RATE",
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+
+  // Genuine unclaimed mess CAN be claimed once by verified caller setting themselves as manager
+  await assertSucceeds(
+    attackerDb.collection("messes").doc("unclaimed_mess").update({
+      managerUid: MEMBER_UID,
+      managerEmail: "attacker@test.com",
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+
+  // Once claimed, another user CANNOT hijack it
+  await assertFails(
+    managerDb.collection("messes").doc("unclaimed_mess").update({
+      managerUid: MANAGER_UID,
+      managerEmail: "manager@test.com",
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+});
+
+test("Security: member CANNOT self-promote to MANAGER role in authorized_members", async () => {
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    await context.firestore().collection("messes").doc(MESS_ID).set({
+      name: "Dhaka Student Mess",
+      currency: "BDT",
+      managerUid: MANAGER_UID,
+      managerEmail: "manager@test.com",
+      createdAt: new Date(Date.now() - 5000),
+    });
+  });
+
+  const memberDb = testEnv.authenticatedContext(MEMBER_UID, {
+    email: "member@test.com",
+    email_verified: true,
+  }).firestore();
+  const now = new Date(Date.now() - 1000);
+
+  // Self-creating with role MANAGER MUST fail
+  await assertFails(
+    memberDb.collection("messes").doc(MESS_ID).collection("authorized_members").doc(MEMBER_UID).set({
+      uid: MEMBER_UID,
+      email: "member@test.com",
+      displayName: "Member",
+      role: "MANAGER",
+      updatedAt: now,
+    })
+  );
+
+  // Self-creating with role MEMBER MUST succeed
+  await assertSucceeds(
+    memberDb.collection("messes").doc(MESS_ID).collection("authorized_members").doc(MEMBER_UID).set({
+      uid: MEMBER_UID,
+      email: "member@test.com",
+      displayName: "Member",
+      role: "MEMBER",
+      updatedAt: now,
+    })
+  );
+
+  // Self-updating role from MEMBER to MANAGER MUST fail
+  await assertFails(
+    memberDb.collection("messes").doc(MESS_ID).collection("authorized_members").doc(MEMBER_UID).update({
+      role: "MANAGER",
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+});
+
+test("Security: backups are ADMIN-ONLY read/list/create/delete; members & unauth DENIED", async () => {
+  const created = new Date(Date.now() - 5000);
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    await context.firestore().collection("messes").doc(MESS_ID).set({
+      name: "Dhaka Student Mess",
+      currency: "BDT",
+      managerUid: MANAGER_UID,
+      managerEmail: "manager@test.com",
+      createdAt: created,
+    });
+    await context.firestore().collection("messes").doc(MESS_ID).collection("backups").doc("bak_1").set({
+      messId: MESS_ID,
+      label: "Before Reset",
+      backupDataJson: "{}",
+      checksum: "abc",
+      dateString: "2026-11-21",
+      reason: "Auto reset backup",
+      createdAt: created,
+      timestamp: created,
+    });
+  });
+
+  const managerDb = testEnv.authenticatedContext(MANAGER_UID, {
+    email: "manager@test.com",
+    email_verified: true,
+  }).firestore();
+  const memberDb = testEnv.authenticatedContext(MEMBER_UID, {
+    email: "member@test.com",
+    email_verified: true,
+  }).firestore();
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+
+  await assertSucceeds(managerDb.collection("messes").doc(MESS_ID).collection("backups").doc("bak_1").get());
+  await assertSucceeds(managerDb.collection("messes").doc(MESS_ID).collection("backups").get());
+
+  await assertFails(memberDb.collection("messes").doc(MESS_ID).collection("backups").doc("bak_1").get());
+  await assertFails(memberDb.collection("messes").doc(MESS_ID).collection("backups").get());
+  await assertFails(unauthDb.collection("messes").doc(MESS_ID).collection("backups").doc("bak_1").get());
+});
+
+test("Security: user_profiles enforce field allowlist, immutable email, and block collection scraping", async () => {
+  const memberDb = testEnv.authenticatedContext(MEMBER_UID, {
+    email: "member@test.com",
+    email_verified: true,
+  }).firestore();
+  const now = new Date(Date.now() - 1000);
+
+  // Reject unallowlisted role field on create
+  await assertFails(
+    memberDb.collection("user_profiles").doc(MEMBER_UID).set({
+      uid: MEMBER_UID,
+      email: "member@test.com",
+      displayName: "Member",
+      role: "ADMIN",
+      createdAt: now,
+      lastActiveAt: now,
+    })
+  );
+
+  // Valid create succeeds
+  await assertSucceeds(
+    memberDb.collection("user_profiles").doc(MEMBER_UID).set({
+      uid: MEMBER_UID,
+      email: "member@test.com",
+      displayName: "Member",
+      createdAt: now,
+      lastActiveAt: now,
+    })
+  );
+
+  // Updating email must fail
+  await assertFails(
+    memberDb.collection("user_profiles").doc(MEMBER_UID).update({
+      email: "manager@test.com",
+      lastActiveAt: new Date(Date.now() - 500),
+    })
+  );
+
+  // Listing all user_profiles must fail
+  await assertFails(memberDb.collection("user_profiles").get());
+});
+

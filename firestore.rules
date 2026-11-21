@@ -28,24 +28,36 @@ service cloud.firestore {
       return resource.data;
     }
 
-    // Manager Authorization: Signed in, mess exists, and UID or managerEmail matches active manager document
+    function isPlaceholderUid(uid) {
+      return !(uid is string) || uid == '' || uid == 'manager_placeholder' || uid.matches('^pending_.*');
+    }
+
+    function isPlaceholderEmail(email) {
+      return !(email is string) || email == '' || email.matches('.*placeholder.*');
+    }
+
+    function isMessUnclaimed(data) {
+      return isPlaceholderUid(data.get('managerUid', '')) && isPlaceholderEmail(data.get('managerEmail', ''));
+    }
+
+    function isCallerRegisteredEmail(data) {
+      return request.auth.token.email != null &&
+             ('managerEmail' in data) &&
+             !isPlaceholderEmail(data.managerEmail) &&
+             data.managerEmail.lower() == request.auth.token.email.lower();
+    }
+
+    // Manager Authorization: Signed in, mess exists, and UID, registered email, or genuine MANAGER role matches
     function isCurrentMessManager(messId) {
       let messPath = /databases/$(database)/documents/messes/$(messId);
       let authMemberPath = /databases/$(database)/documents/messes/$(messId)/authorized_members/$(request.auth.uid);
       return isSignedIn() && exists(messPath) &&
-             (get(messPath).data.managerUid == request.auth.uid ||
-              get(messPath).data.managerUid == 'manager_placeholder' ||
-              get(messPath).data.managerUid == '' ||
-              get(messPath).data.managerUid.matches('^pending_.*') ||
-              (exists(authMemberPath) && get(authMemberPath).data.role == 'MANAGER') ||
-              (request.auth.token.email != null && 'managerEmail' in get(messPath).data && (
-                get(messPath).data.managerEmail.lower() == request.auth.token.email.lower() ||
-                get(messPath).data.managerEmail == '' ||
-                get(messPath).data.managerEmail.matches('.*placeholder.*')
-              )));
+             (get(messPath).data.get('managerUid', '') == request.auth.uid ||
+              isCallerRegisteredEmail(get(messPath).data) ||
+              (exists(authMemberPath) && get(authMemberPath).data.get('role', '') == 'MANAGER'));
     }
 
-    // Mess Read Authorization: Any signed-in user can read mess state
+    // Mess Read Authorization: Authenticated users can read shared mess operations
     function isMessAuthorized(messId) {
       return isSignedIn();
     }
@@ -192,18 +204,23 @@ service cloud.firestore {
       // Entire collection scraping is strictly prohibited
       allow list: if false;
 
-      // User creates own profile bound to token
+      // User creates own profile bound to token with strict field allowlist
       allow create: if isSignedIn() && request.auth.uid == userId &&
                        isValidUid(userId) &&
+                       incoming().keys().hasOnly(['uid', 'email', 'displayName', 'createdAt', 'lastActiveAt']) &&
                        incoming().uid == userId &&
+                       request.auth.token.email != null &&
                        incoming().email.lower() == request.auth.token.email.lower() &&
                        (!('displayName' in incoming()) || (incoming().displayName is string && incoming().displayName.size() <= 80)) &&
-                       (!('createdAt' in incoming()) || incoming().createdAt is timestamp);
+                       (!('createdAt' in incoming()) || incoming().createdAt is timestamp) &&
+                       (!('lastActiveAt' in incoming()) || incoming().lastActiveAt is timestamp);
 
-      // User updates only displayName / lastActiveAt; uid and email are immutable
+      // User updates only displayName / lastActiveAt; uid, email, and createdAt are immutable
       allow update: if isSignedIn() && request.auth.uid == userId &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'lastActiveAt']) &&
                        incoming().uid == existing().uid &&
                        incoming().email == existing().email &&
+                       (!('createdAt' in existing()) || incoming().createdAt == existing().createdAt) &&
                        (!('displayName' in incoming()) || (incoming().displayName is string && incoming().displayName.size() <= 80)) &&
                        (!('lastActiveAt' in incoming()) || incoming().lastActiveAt is timestamp);
 
@@ -214,7 +231,7 @@ service cloud.firestore {
     // Mess Hierarchy
     // -------------------------------------------------------------
     match /messes/{messId} {
-      // Read access: Authenticated mess manager or authorized members
+      // Read access: Authenticated mess manager or signed-in members
       allow get, list: if isMessAuthorized(messId);
 
       // Mess creation (bootstrap): Only if it does not yet exist, and creator is self-assigned manager with verified email
@@ -223,25 +240,47 @@ service cloud.firestore {
                        isValidId(messId) &&
                        isValidMess(incoming()) &&
                        incoming().managerUid == request.auth.uid &&
+                       request.auth.token.email != null &&
                        incoming().managerEmail.lower() == request.auth.token.email.lower();
 
-      // Mess updates: Restricted to current manager OR claiming manager UID OR handover
-      allow update: if isSignedIn() && isValidId(messId) && isValidMess(incoming()) && (
-                       isCurrentMessManager(messId) ||
-                       incoming().managerUid == request.auth.uid ||
-                       (!('managerUid' in existing()) || existing().managerUid == "" || existing().managerUid == "manager_placeholder")
-                     );
+      // Mess updates: ONLY current manager, OR initial bootstrap claim when mess is genuinely unclaimed
+      allow update: if isSignedIn() && isValidId(messId) && isValidMess(incoming()) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'name', 'currency', 'managerUid', 'managerEmail', 'currentMonth',
+                         'adminPassword', 'calculationMode', 'fullMealRate', 'partialMealRate',
+                         'updatedAt', 'managerAssignedAt', 'lastResetAt'
+                       ]) && (
+                         isCurrentMessManager(messId) ||
+                         (isMessUnclaimed(existing()) &&
+                          incoming().managerUid == request.auth.uid &&
+                          request.auth.token.email != null &&
+                          incoming().managerEmail.lower() == request.auth.token.email.lower())
+                       );
 
       // Root mess deletion is strictly prohibited to safeguard data
       allow delete: if false;
 
-      // Authorized Members subcollection
+      // Authorized Members subcollection (Members CANNOT self-assign MANAGER role)
       match /authorized_members/{memberUid} {
         allow get: if isSignedIn() && (request.auth.uid == memberUid || isCurrentMessManager(messId));
         allow list: if isMessAuthorized(messId);
-        allow create, update: if isSignedIn() && (
+        allow create: if isSignedIn() && isValidUid(memberUid) &&
+                         incoming().keys().hasOnly(['uid', 'email', 'displayName', 'role', 'updatedAt']) && (
           isCurrentMessManager(messId) ||
-          (request.auth.uid == memberUid && isValidUid(memberUid) && incoming().uid == memberUid && incoming().email.lower() == request.auth.token.email.lower())
+          (request.auth.uid == memberUid &&
+           incoming().uid == memberUid &&
+           request.auth.token.email != null &&
+           incoming().email.lower() == request.auth.token.email.lower() &&
+           incoming().role == 'MEMBER')
+        );
+        allow update: if isSignedIn() && isValidUid(memberUid) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['uid', 'email', 'displayName', 'role', 'updatedAt']) && (
+          isCurrentMessManager(messId) ||
+          (request.auth.uid == memberUid &&
+           incoming().uid == existing().uid &&
+           incoming().email == existing().email &&
+           incoming().role == existing().role &&
+           incoming().role == 'MEMBER')
         );
         allow delete: if isCurrentMessManager(messId) || (isSignedIn() && request.auth.uid == memberUid);
       }
@@ -313,7 +352,7 @@ service cloud.firestore {
       }
 
       match /backups/{backupId} {
-        allow get, list: if isMessAuthorized(messId);
+        allow get, list: if isCurrentMessManager(messId);
         allow create: if isCurrentMessManager(messId) &&
                          isValidId(backupId) &&
                          incoming().messId == messId &&

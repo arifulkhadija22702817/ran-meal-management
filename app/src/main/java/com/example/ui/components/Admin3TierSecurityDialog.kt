@@ -107,11 +107,15 @@ fun Admin3TierSecurityDialog(
 
     val hasExistingAdminPassword = !mess?.adminPassword.isNullOrBlank()
 
-    // Automatically generate and display OTP when dialog opens
+    // Automatically trigger OTP dispatch when dialog opens (only expose code in DEBUG builds)
     LaunchedEffect(userEmail) {
         if (userEmail.isNotBlank()) {
             val code = AdminOtpService.generateOtp(userEmail)
-            displayedCode = code
+            if (com.example.BuildConfig.DEBUG) {
+                displayedCode = code
+            } else {
+                AdminOtpService.sendOtpEmail(userEmail) { _, _ -> }
+            }
             remainingSeconds = AdminOtpService.getRemainingSeconds()
         }
     }
@@ -210,64 +214,75 @@ fun Admin3TierSecurityDialog(
                 // TIER 2: OTP VERIFICATION
                 // -----------------------------------------------------------------
                 if (currentTier == 2) {
-                    // Prominent OTP Display Card (Solves "otp dilo na" once and for all)
-                    Card(
-                        colors = CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f)
-                        ),
-                        shape = RoundedCornerShape(14.dp),
-                        border = androidx.compose.foundation.BorderStroke(1.dp, AmberSecondary.copy(alpha = 0.4f)),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(14.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
+                    if (com.example.BuildConfig.DEBUG) {
+                        // Debug-only OTP quick preview card
+                        Card(
+                            colors = CardDefaults.cardColors(
+                                containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f)
+                            ),
+                            shape = RoundedCornerShape(14.dp),
+                            border = androidx.compose.foundation.BorderStroke(1.dp, AmberSecondary.copy(alpha = 0.4f)),
+                            modifier = Modifier.fillMaxWidth()
                         ) {
-                            Text(
-                                text = if (language == Language.BENGALI)
-                                    "🔐 আপনার ৬-সংখ্যার অ্যাডমিন ওটিপি (OTP) কোড:"
-                                else
-                                    "🔐 Your 6-Digit Admin OTP Code:",
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Spacer(modifier = Modifier.height(6.dp))
-                            Text(
-                                text = displayedCode.ifBlank { AdminOtpService.getActiveOtpForTesting() ?: "......" },
-                                style = TextStyle(
-                                    fontSize = 28.sp,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    letterSpacing = 8.sp,
-                                    fontFamily = FontFamily.Monospace,
-                                    color = AmberSecondary
-                                )
-                            )
-                            Spacer(modifier = Modifier.height(8.dp))
-                            Button(
-                                onClick = {
-                                    val currentCode = displayedCode.ifBlank { AdminOtpService.getActiveOtpForTesting() ?: "" }
-                                    if (currentCode.isNotBlank()) {
-                                        enteredOtp = currentCode
-                                        otpError = null
-                                    }
-                                },
-                                shape = RoundedCornerShape(20.dp),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = Color(0xFFD97706),
-                                    contentColor = Color.White
-                                ),
-                                border = BorderStroke(1.dp, Color(0xFFFBBF24)),
-                                modifier = Modifier.height(34.dp)
+                            Column(
+                                modifier = Modifier.padding(14.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally
                             ) {
                                 Text(
-                                    text = if (language == Language.BENGALI) "⚡ অটো-ফিল কোড" else "⚡ Auto-Fill Code",
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = Color.White
+                                    text = if (language == Language.BENGALI)
+                                        "🔐 আপনার ৬-সংখ্যার অ্যাডমিন ওটিপি (OTP) কোড:"
+                                    else
+                                        "🔐 Your 6-Digit Admin OTP Code:",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Text(
+                                    text = displayedCode.ifBlank { AdminOtpService.getActiveOtpForTesting() ?: "......" },
+                                    style = TextStyle(
+                                        fontSize = 28.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        letterSpacing = 8.sp,
+                                        fontFamily = FontFamily.Monospace,
+                                        color = AmberSecondary
+                                    )
+                                )
+                                Spacer(modifier = Modifier.height(8.dp))
+                                Button(
+                                    onClick = {
+                                        val currentCode = displayedCode.ifBlank { AdminOtpService.getActiveOtpForTesting() ?: "" }
+                                        if (currentCode.isNotBlank()) {
+                                            enteredOtp = currentCode
+                                            otpError = null
+                                        }
+                                    },
+                                    shape = RoundedCornerShape(20.dp),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = Color(0xFFD97706),
+                                        contentColor = Color.White
+                                    ),
+                                    border = BorderStroke(1.dp, Color(0xFFFBBF24)),
+                                    modifier = Modifier.height(34.dp)
+                                ) {
+                                    Text(
+                                        text = if (language == Language.BENGALI) "⚡ অটো-ফিল কোড" else "⚡ Auto-Fill Code",
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color.White
+                                    )
+                                }
                             }
                         }
+                    } else {
+                        Text(
+                            text = if (language == Language.BENGALI)
+                                "আপনার অনুমোদিত জিমেইল ($userEmail) ইনবক্সে পাঠানো ৬-সংখ্যার কোডটি লিখুন।"
+                            else
+                                "Enter the 6-digit verification code sent to $userEmail.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
 
                     // 6-digit OTP Input Box
@@ -336,7 +351,11 @@ fun Admin3TierSecurityDialog(
                         TextButton(
                             onClick = {
                                 val freshCode = AdminOtpService.generateOtp(userEmail)
-                                displayedCode = freshCode
+                                if (com.example.BuildConfig.DEBUG) {
+                                    displayedCode = freshCode
+                                } else {
+                                    AdminOtpService.sendOtpEmail(userEmail) { _, _ -> }
+                                }
                                 enteredOtp = ""
                                 otpError = null
                                 remainingSeconds = AdminOtpService.getRemainingSeconds()

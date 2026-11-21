@@ -187,8 +187,10 @@ class MessViewModel(
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     @OptIn(ExperimentalCoroutinesApi::class)
-    val backupsState: StateFlow<List<MessBackup>> = authUidFlow.flatMapLatest { uid ->
-        if (uid == null) flowOf(emptyList())
+    val backupsState: StateFlow<List<MessBackup>> = combine(authUidFlow, _isAdminAuthenticated) { uid, isAdmin ->
+        if (uid == null || !isAdmin) null else uid
+    }.flatMapLatest { activeAdminUid ->
+        if (activeAdminUid == null) flowOf(emptyList())
         else repository.observeBackups().catch { e ->
             android.util.Log.e("MessViewModel", "observeBackups flow error: ${e.message}", e)
             emit(emptyList())
@@ -287,10 +289,11 @@ class MessViewModel(
                             _localMessOverride.value = fetched
                             if (savedSession != null) {
                                 val emailMismatch = !fetched.managerEmail.equals(savedSession.first, ignoreCase = true)
-                                val hashMismatch = savedSession.second.isNotBlank() &&
+                                val remoteDigest = MessRepository.computeSessionDigest(uid, fetched.adminPassword)
+                                val digestMismatch = savedSession.second.isNotBlank() &&
                                     fetched.adminPassword.isNotBlank() &&
-                                    fetched.adminPassword != savedSession.second
-                                if (emailMismatch || hashMismatch) {
+                                    remoteDigest != savedSession.second
+                                if (emailMismatch || digestMismatch) {
                                     _isAdminAuthenticated.value = false
                                     _verifiedAdminEmail.value = null
                                     repository.clearAdminSession()
@@ -312,13 +315,14 @@ class MessViewModel(
                 val saved = repository.getSavedAdminSession(uid, email)
                 if (remoteMess.managerEmail.isNotBlank() && !remoteMess.managerEmail.contains("placeholder")) {
                     val userEmail = (email ?: "").trim().lowercase()
+                    val remoteDigest = if (!uid.isNullOrBlank()) MessRepository.computeSessionDigest(uid, remoteMess.adminPassword) else ""
                     if (userEmail.isNotBlank() && !remoteMess.managerEmail.equals(userEmail, ignoreCase = true)) {
                         _isAdminAuthenticated.value = false
                         _verifiedAdminEmail.value = null
                         repository.clearAdminSession()
                     } else if (saved != null && saved.second.isNotBlank() &&
                         remoteMess.adminPassword.isNotBlank() &&
-                        remoteMess.adminPassword != saved.second &&
+                        remoteDigest != saved.second &&
                         remoteMess.adminPassword != "configured"
                     ) {
                         _isAdminAuthenticated.value = false
@@ -598,7 +602,7 @@ class MessViewModel(
 
     fun verifyPassword(inputPassword: String, mess: Mess?): Boolean {
         val stored = mess?.adminPassword ?: ""
-        return if (stored.isBlank()) true else MessRepository.verifyPasswordHash(inputPassword, stored)
+        return if (stored.isBlank()) false else MessRepository.verifyPasswordHash(inputPassword, stored)
     }
 
     fun isUsingDefaultPassword(mess: Mess?): Boolean {
@@ -780,10 +784,6 @@ class MessViewModel(
                 onFailure(it.message ?: "পাসওয়ার্ড রিকভারি ব্যর্থ হয়েছে")
             }
         }
-    }
-
-    fun resetPasswordWithEmail(email: String, newPassword: String, mess: Mess?): Boolean {
-        return true
     }
 
     fun toggleLanguage() {
@@ -1348,13 +1348,15 @@ class MessViewModel(
         newPassword: String?,
         onDone: (Boolean) -> Unit
     ) {
-        val storedPass = messState.value?.adminPassword ?: ""
-        val isValid = if (storedPass.isBlank()) {
-            currentPassword.trim() == "Admin123@" || currentPassword.isBlank()
-        } else {
-            MessRepository.verifyPasswordHash(currentPassword.trim(), storedPass) ||
-            (storedPass == MessRepository.hashAdminPassword("Admin123@") && currentPassword.trim() == "Admin123@")
+        if (!requireAdminOrShowError()) {
+            onDone(false)
+            return
         }
+        val storedPass = messState.value?.adminPassword ?: ""
+        val cleanCurrent = currentPassword.trim()
+        val isValid = storedPass.isNotBlank() &&
+            cleanCurrent.isNotBlank() &&
+            MessRepository.verifyPasswordHash(cleanCurrent, storedPass)
         if (!isValid) {
             _userMessage.value = if (_currentLanguage.value == Language.BENGALI)
                 "ভুল বর্তমান অ্যাডমিন পাসওয়ার্ড!"
@@ -1559,15 +1561,21 @@ class MessViewModel(
 
         viewModelScope.launch {
             _isOperationLoading.value = true
-            if (adminPasswordInput.isNotBlank()) {
-                val passRes = repository.verifyAdminPassword(messId, adminPasswordInput)
-                if (passRes.isFailure) {
-                    _isOperationLoading.value = false
-                    val errorMsg = if (_currentLanguage.value == Language.BENGALI) "ভুল অ্যাডমিন পাসওয়ার্ড!" else "Invalid admin password!"
-                    _userMessage.value = errorMsg
-                    onResult(false, errorMsg)
-                    return@launch
-                }
+            val cleanPass = adminPasswordInput.trim()
+            if (cleanPass.isBlank()) {
+                _isOperationLoading.value = false
+                val errorMsg = if (_currentLanguage.value == Language.BENGALI) "অ্যাডমিন পাসওয়ার্ড প্রদান করুন!" else "Admin password is required!"
+                _userMessage.value = errorMsg
+                onResult(false, errorMsg)
+                return@launch
+            }
+            val passRes = repository.verifyAdminPassword(messId, cleanPass)
+            if (passRes.isFailure || passRes.getOrNull() != true) {
+                _isOperationLoading.value = false
+                val errorMsg = if (_currentLanguage.value == Language.BENGALI) "ভুল অ্যাডমিন পাসওয়ার্ড!" else "Invalid admin password!"
+                _userMessage.value = errorMsg
+                onResult(false, errorMsg)
+                return@launch
             }
             val result = repository.resetMessDataWithBackup(messId, label)
             _isOperationLoading.value = false

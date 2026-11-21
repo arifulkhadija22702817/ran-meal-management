@@ -60,20 +60,46 @@ class AdminPasswordValidatorTest {
     @Test
     fun testPasswordHashingAndVerification() {
         val plain = "Admin@123"
-        val hash = com.example.data.repository.MessRepository.hashAdminPassword(plain)
-        assertTrue("Hash should not be empty", hash.isNotBlank())
-        assertEquals("SHA-256 hex string should be 64 characters", 64, hash.length)
+        val hash1 = com.example.data.repository.MessRepository.hashAdminPassword(plain)
+        val hash2 = com.example.data.repository.MessRepository.hashAdminPassword(plain)
+        assertTrue("Hash should not be empty", hash1.isNotBlank())
+        assertTrue(
+            "Hash should use salted PBKDF2 format",
+            hash1.startsWith("pbkdf2_sha256$") || hash1.startsWith("pbkdf2_sha1$")
+        )
+        assertTrue("Random salts should yield distinct hashes", hash1 != hash2)
 
         // Exact match should pass
-        assertTrue(com.example.data.repository.MessRepository.verifyPasswordHash(plain, hash))
+        assertTrue(com.example.data.repository.MessRepository.verifyPasswordHash(plain, hash1))
+        assertTrue(com.example.data.repository.MessRepository.verifyPasswordHash(plain, hash2))
 
         // Wrong password should fail
-        assertFalse(com.example.data.repository.MessRepository.verifyPasswordHash("WrongPass@99", hash))
+        assertFalse(com.example.data.repository.MessRepository.verifyPasswordHash("WrongPass@99", hash1))
+
+        // Legacy unsalted SHA-256 hex compatibility
+        val legacyHash = java.security.MessageDigest.getInstance("SHA-256")
+            .digest(plain.toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it) }
+        assertTrue(com.example.data.repository.MessRepository.verifyPasswordHash(plain, legacyHash))
+        assertFalse(com.example.data.repository.MessRepository.verifyPasswordHash("WrongPass@99", legacyHash))
 
         // Blank stored password must strictly fail (never allow unassigned password access)
         assertFalse(com.example.data.repository.MessRepository.verifyPasswordHash(plain, ""))
-        assertFalse(com.example.data.repository.MessRepository.verifyPasswordHash("", hash))
+        assertFalse(com.example.data.repository.MessRepository.verifyPasswordHash("", hash1))
         assertFalse(com.example.data.repository.MessRepository.verifyPasswordHash("", ""))
+    }
+
+    @Test
+    fun testComputeSessionDigest() {
+        val hash = com.example.data.repository.MessRepository.hashAdminPassword("Admin@123")
+        val digestUid1 = com.example.data.repository.MessRepository.computeSessionDigest("uid_1", hash)
+        val digestUid2 = com.example.data.repository.MessRepository.computeSessionDigest("uid_2", hash)
+
+        assertEquals("Session digest should be 64-char SHA-256 hex", 64, digestUid1.length)
+        assertTrue("Session digest must differ from stored password hash", digestUid1 != hash)
+        assertTrue("Session digest must be bound to UID", digestUid1 != digestUid2)
+        assertEquals("", com.example.data.repository.MessRepository.computeSessionDigest("", hash))
+        assertEquals("", com.example.data.repository.MessRepository.computeSessionDigest("uid_1", ""))
     }
 }
 

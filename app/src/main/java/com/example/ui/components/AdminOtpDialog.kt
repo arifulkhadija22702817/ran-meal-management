@@ -246,8 +246,8 @@ fun AdminOtpDialog(
 
                 Spacer(modifier = Modifier.height(12.dp))
 
-                // Development / Emulator Quick Verification Assistance
-                val activeTestOtp = AdminOtpService.getActiveOtpForTesting()
+                // Development / Emulator Quick Verification Assistance (DEBUG builds only)
+                val activeTestOtp = if (com.example.BuildConfig.DEBUG) AdminOtpService.getActiveOtpForTesting() else null
                 if (activeTestOtp != null) {
                     Card(
                         colors = CardDefaults.cardColors(

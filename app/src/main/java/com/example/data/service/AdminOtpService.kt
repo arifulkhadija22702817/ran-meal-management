@@ -177,7 +177,11 @@ object AdminOtpService {
         }
 
         val cleanEntered = enteredCode.trim()
-        return if (cleanEntered == currentOtp) {
+        val matched = java.security.MessageDigest.isEqual(
+            cleanEntered.toByteArray(Charsets.UTF_8),
+            currentOtp.toByteArray(Charsets.UTF_8)
+        )
+        return if (matched) {
             isVerified = true
             activeOtp = null // Single-use consumption
             Pair(true, "অ্যাডমিন যাচাইকরণ কোড সফলভাবে যাচাইকৃত হয়েছে!")
@@ -186,6 +190,7 @@ object AdminOtpService {
             val remainingMsg = if (attemptsRemaining > 0) {
                 "ভুল কোড! আর $attemptsRemaining বার চেষ্টা করতে পারবেন।"
             } else {
+                activeOtp = null // Permanently invalidate exhausted OTP
                 "ভুল কোড! চেষ্টার সীমা শেষ। নতুন কোড পাঠান।"
             }
             Pair(false, remainingMsg)
@@ -202,7 +207,7 @@ object AdminOtpService {
     }
 
     fun getActiveOtpForTesting(): String? {
-        return if (!isExpired()) activeOtp else null
+        return if (BuildConfig.DEBUG && !isExpired()) activeOtp else null
     }
 
     fun isCurrentlyVerified(): Boolean = isVerified
