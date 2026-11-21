@@ -691,3 +691,187 @@ test("Security: user_profiles enforce field allowlist, immutable email, and bloc
   await assertFails(memberDb.collection("user_profiles").get());
 });
 
+test("Notices: signed-in member can READ/LIST; ONLY manager can create/update/delete; invalid priority/empty title rejected", async () => {
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    await context.firestore().collection("messes").doc(MESS_ID).set({
+      name: "Dhaka Student Mess",
+      currency: "BDT",
+      managerUid: MANAGER_UID,
+      managerEmail: "manager@test.com",
+      createdAt: new Date(Date.now() - 5000),
+    });
+  });
+
+  const managerDb = testEnv.authenticatedContext(MANAGER_UID, {
+    email: "manager@test.com",
+    email_verified: true,
+  }).firestore();
+  const memberDb = testEnv.authenticatedContext(MEMBER_UID, {
+    email: "member@test.com",
+    email_verified: true,
+  }).firestore();
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+  const now = new Date(Date.now() - 1000);
+
+  // Manager can create IMPORTANT and URGENT notices
+  await assertSucceeds(
+    managerDb.collection("messes").doc(MESS_ID).collection("notices").doc("notice_1").set({
+      messId: MESS_ID,
+      title: "মাসের মিল বন্ধের ঘোষণা",
+      message: "আগামীকাল সকাল থেকে গ্যাস লাইনের কাজের জন্য দুপুরের মিল বন্ধ থাকবে।",
+      priority: "URGENT",
+      pinned: true,
+      postedBy: "manager@test.com",
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // Invalid priority or empty title MUST fail
+  await assertFails(
+    managerDb.collection("messes").doc(MESS_ID).collection("notices").doc("notice_bad_prio").set({
+      messId: MESS_ID,
+      title: "Bad priority",
+      message: "Should reject LOW priority",
+      priority: "LOW",
+      pinned: false,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+  await assertFails(
+    managerDb.collection("messes").doc(MESS_ID).collection("notices").doc("notice_empty_title").set({
+      messId: MESS_ID,
+      title: "",
+      message: "Missing title",
+      priority: "IMPORTANT",
+      pinned: false,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // Signed-in member can read & list notices
+  await assertSucceeds(memberDb.collection("messes").doc(MESS_ID).collection("notices").doc("notice_1").get());
+  await assertSucceeds(memberDb.collection("messes").doc(MESS_ID).collection("notices").get());
+
+  // Member and unauthenticated CANNOT create, update, or delete notices
+  await assertFails(
+    memberDb.collection("messes").doc(MESS_ID).collection("notices").doc("notice_2").set({
+      messId: MESS_ID,
+      title: "Member post",
+      message: "Unauthorized",
+      priority: "IMPORTANT",
+      pinned: false,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+  await assertFails(
+    memberDb.collection("messes").doc(MESS_ID).collection("notices").doc("notice_1").update({ title: "Tampered" })
+  );
+  await assertFails(
+    memberDb.collection("messes").doc(MESS_ID).collection("notices").doc("notice_1").delete()
+  );
+  await assertFails(unauthDb.collection("messes").doc(MESS_ID).collection("notices").doc("notice_1").get());
+
+  // Manager can update & delete
+  await assertSucceeds(
+    managerDb.collection("messes").doc(MESS_ID).collection("notices").doc("notice_1").update({
+      priority: "IMPORTANT",
+      pinned: false,
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+  await assertSucceeds(
+    managerDb.collection("messes").doc(MESS_ID).collection("notices").doc("notice_1").delete()
+  );
+});
+
+test("Bazaar duties: signed-in member can READ/LIST; ONLY manager can schedule/update/delete; invalid member rejected", async () => {
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    await context.firestore().collection("messes").doc(MESS_ID).set({
+      name: "Dhaka Student Mess",
+      currency: "BDT",
+      managerUid: MANAGER_UID,
+      managerEmail: "manager@test.com",
+      createdAt: new Date(Date.now() - 5000),
+    });
+  });
+
+  const managerDb = testEnv.authenticatedContext(MANAGER_UID, {
+    email: "manager@test.com",
+    email_verified: true,
+  }).firestore();
+  const memberDb = testEnv.authenticatedContext(MEMBER_UID, {
+    email: "member@test.com",
+    email_verified: true,
+  }).firestore();
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+  const now = new Date(Date.now() - 1000);
+
+  // Manager can schedule a duty keyed by date
+  await assertSucceeds(
+    managerDb.collection("messes").doc(MESS_ID).collection("bazaar_duties").doc("2026-11-22").set({
+      messId: MESS_ID,
+      date: "2026-11-22",
+      memberId: "mem_1",
+      memberName: "Rafiq",
+      note: "মাছ ও সবজি",
+      completed: false,
+      assignedBy: "manager@test.com",
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // Empty memberName or invalid memberId MUST fail
+  await assertFails(
+    managerDb.collection("messes").doc(MESS_ID).collection("bazaar_duties").doc("2026-11-23").set({
+      messId: MESS_ID,
+      date: "2026-11-23",
+      memberId: "mem_1",
+      memberName: "",
+      completed: false,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+  await assertFails(
+    managerDb.collection("messes").doc(MESS_ID).collection("bazaar_duties").doc("2026-11-23").set({
+      messId: MESS_ID,
+      date: "2026-11-23",
+      memberId: "bad/id",
+      memberName: "Rafiq",
+      completed: false,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // Signed-in member can read & list bazaar duties
+  await assertSucceeds(memberDb.collection("messes").doc(MESS_ID).collection("bazaar_duties").doc("2026-11-22").get());
+  await assertSucceeds(memberDb.collection("messes").doc(MESS_ID).collection("bazaar_duties").get());
+
+  // Member and unauthenticated CANNOT write or delete bazaar duties
+  await assertFails(
+    memberDb.collection("messes").doc(MESS_ID).collection("bazaar_duties").doc("2026-11-22").update({ completed: true })
+  );
+  await assertFails(
+    memberDb.collection("messes").doc(MESS_ID).collection("bazaar_duties").doc("2026-11-22").delete()
+  );
+  await assertFails(unauthDb.collection("messes").doc(MESS_ID).collection("bazaar_duties").doc("2026-11-22").get());
+
+  // Manager can mark duty completed and delete duty
+  await assertSucceeds(
+    managerDb.collection("messes").doc(MESS_ID).collection("bazaar_duties").doc("2026-11-22").update({
+      completed: true,
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+  await assertSucceeds(
+    managerDb.collection("messes").doc(MESS_ID).collection("bazaar_duties").doc("2026-11-22").delete()
+  );
+});
+
+

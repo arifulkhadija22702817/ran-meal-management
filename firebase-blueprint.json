@@ -136,6 +136,39 @@
         "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp" }
       },
       "required": ["messId", "memberId", "memberName", "depositType", "amount", "previousTotal", "newTotal", "date", "performedBy", "createdAt"]
+    },
+    "MessNotice": {
+      "title": "MessNotice",
+      "description": "High-visibility announcement pinned on the Mess Notice Board",
+      "type": "object",
+      "properties": {
+        "messId": { "type": "string", "description": "Reference to parent mess" },
+        "title": { "type": "string", "description": "Notice headline" },
+        "message": { "type": "string", "description": "Announcement message body" },
+        "priority": { "type": "string", "enum": ["IMPORTANT", "URGENT"], "description": "Visual highlight level" },
+        "pinned": { "type": "boolean", "description": "Whether the notice is pinned to the top" },
+        "postedBy": { "type": "string", "description": "Admin email or name" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Creation server timestamp" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Update server timestamp" }
+      },
+      "required": ["messId", "title", "message", "priority", "createdAt"]
+    },
+    "BazaarDuty": {
+      "title": "BazaarDuty",
+      "description": "Scheduled bazaar shopping duty assignment pairing a date and member",
+      "type": "object",
+      "properties": {
+        "messId": { "type": "string", "description": "Reference to parent mess" },
+        "date": { "type": "string", "description": "Duty date YYYY-MM-DD" },
+        "memberId": { "type": "string", "description": "Assigned member ID" },
+        "memberName": { "type": "string", "description": "Assigned member display name" },
+        "note": { "type": "string", "description": "Optional shopping note or partner info" },
+        "completed": { "type": "boolean", "description": "Whether the scheduled bazaar duty is completed" },
+        "assignedBy": { "type": "string", "description": "Manager email who scheduled the duty" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Creation server timestamp" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Update server timestamp" }
+      },
+      "required": ["messId", "date", "memberId", "memberName", "createdAt"]
     }
   },
   "firestore": {
@@ -170,6 +203,14 @@
     "/messes/{messId}/deposit_histories/{recordId}": {
       "schema": { "$ref": "#/entities/DepositHistoryRecord" },
       "description": "Immutable cash and rice deposit histories per member"
+    },
+    "/messes/{messId}/notices/{noticeId}": {
+      "schema": { "$ref": "#/entities/MessNotice" },
+      "description": "Important mess notice board announcements"
+    },
+    "/messes/{messId}/bazaar_duties/{dutyId}": {
+      "schema": { "$ref": "#/entities/BazaarDuty" },
+      "description": "Bazaar duty roster assignments by date and member"
     }
   }
 }

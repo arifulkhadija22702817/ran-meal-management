@@ -222,6 +222,8 @@ fun MainAppContent(
     val summary by viewModel.summaryState.collectAsState()
     val backups by viewModel.backupsState.collectAsState()
     val depositHistories by viewModel.depositHistoriesState.collectAsState()
+    val notices by viewModel.noticesState.collectAsState()
+    val bazaarDuties by viewModel.bazaarDutiesState.collectAsState()
 
     val currentMonth by viewModel.currentMonth.collectAsState()
     val selectedDate by viewModel.selectedDate.collectAsState()
@@ -501,16 +503,21 @@ fun MainAppContent(
                         expenses = expenses,
                         utilities = utilities,
                         auditLogs = auditLogs,
+                        notices = notices,
+                        bazaarDuties = bazaarDuties,
                         currentUserDisplayName = currentAuthUser?.displayName,
                         currentMonth = currentMonth,
                         messName = mess?.name ?: "Meal Management",
                         language = language,
                         isAdmin = isAdmin,
                         onNavigateToMealSheet = { selectedTabIndex = 1 },
+                        onNavigateToBazaar = { selectedTabIndex = 2 },
                         onNavigateToReports = { if (isAdmin) selectedTabIndex = 6 },
                         onNavigateToJomaTk = { selectedTabIndex = 3 },
                         onNavigateToAdminPanel = { if (isAdmin) selectedTabIndex = 7 },
-                        onToggleCalculationMode = { viewModel.setCalculationMode(it) }
+                        onToggleCalculationMode = { viewModel.setCalculationMode(it) },
+                        onSaveNotice = { notice, onDone -> viewModel.saveNotice(notice, onDone) },
+                        onDeleteNotice = { id, title -> viewModel.deleteNotice(id, title) }
                     )
                     1 -> MealSheetScreen(
                         selectedDate = selectedDate,
@@ -541,11 +548,15 @@ fun MainAppContent(
                     2 -> BazaarScreen(
                         expenses = expenses,
                         members = members,
+                        bazaarDuties = bazaarDuties,
                         currentMonth = currentMonth,
                         isAdmin = isAdmin,
                         language = language,
                         onSaveExpense = { viewModel.saveExpense(it) },
-                        onDeleteExpense = { id, title -> viewModel.deleteExpense(id, title) }
+                        onDeleteExpense = { id, title -> viewModel.deleteExpense(id, title) },
+                        onSaveBazaarDuty = { duty, onDone -> viewModel.saveBazaarDuty(duty, onDone) },
+                        onToggleBazaarDutyCompleted = { duty, completed -> viewModel.toggleBazaarDutyCompleted(duty, completed) },
+                        onDeleteBazaarDuty = { id, label -> viewModel.deleteBazaarDuty(id, label) }
                     )
                     3 -> JomaTkScreen(
                         summary = summary,
@@ -598,6 +609,8 @@ fun MainAppContent(
                             loans = loans,
                             members = members,
                             backups = backups,
+                            notices = notices,
+                            bazaarDuties = bazaarDuties,
                             isAdmin = isAdmin,
                             language = language,
                             onTransferManager = { newEmail, note, onDone ->
@@ -636,7 +649,12 @@ fun MainAppContent(
                             },
                             onCreateBackup = { label, onDone ->
                                 viewModel.createManualBackup(label, onDone)
-                            }
+                            },
+                            onSaveNotice = { notice, onDone -> viewModel.saveNotice(notice, onDone) },
+                            onDeleteNotice = { id, title -> viewModel.deleteNotice(id, title) },
+                            onSaveBazaarDuty = { duty, onDone -> viewModel.saveBazaarDuty(duty, onDone) },
+                            onToggleBazaarDutyCompleted = { duty, completed -> viewModel.toggleBazaarDutyCompleted(duty, completed) },
+                            onDeleteBazaarDuty = { id, label -> viewModel.deleteBazaarDuty(id, label) }
                         )
                     }
                 }

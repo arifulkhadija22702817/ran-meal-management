@@ -50,9 +50,14 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import com.example.data.model.BazaarDuty
 import com.example.data.model.Expense
 import com.example.data.model.Member
 import com.example.ui.Language
+import com.example.ui.components.BazaarRosterSection
 import com.example.ui.theme.EmeraldPrimary
 import com.example.util.AntiCorruptionPolicy
 import java.text.SimpleDateFormat
@@ -63,11 +68,15 @@ import java.util.Locale
 fun BazaarScreen(
     expenses: List<Expense>,
     members: List<Member>,
+    bazaarDuties: List<BazaarDuty> = emptyList(),
     currentMonth: String,
     isAdmin: Boolean,
     language: Language,
     onSaveExpense: (Expense) -> Unit,
-    onDeleteExpense: (expenseId: String, title: String) -> Unit
+    onDeleteExpense: (expenseId: String, title: String) -> Unit,
+    onSaveBazaarDuty: (BazaarDuty, (Boolean, String) -> Unit) -> Unit = { _, onDone -> onDone(false, "") },
+    onToggleBazaarDutyCompleted: (BazaarDuty, Boolean) -> Unit = { _, _ -> },
+    onDeleteBazaarDuty: (String, String) -> Unit = { _, _ -> }
 ) {
     var showAddDialog by remember { mutableStateOf(false) }
     var expenseToDelete by remember { mutableStateOf<Expense?>(null) }
@@ -142,6 +151,19 @@ fun BazaarScreen(
                         }
                     }
                 }
+            }
+
+            // Bazaar Duty Roster Schedule (কত তারিখে কে বাজার করবে)
+            item {
+                BazaarRosterSection(
+                    duties = bazaarDuties,
+                    members = members,
+                    isAdmin = isAdmin,
+                    language = language,
+                    onSaveDuty = onSaveBazaarDuty,
+                    onToggleCompleted = onToggleBazaarDutyCompleted,
+                    onDeleteDuty = onDeleteBazaarDuty
+                )
             }
 
             // Section Header
@@ -273,6 +295,7 @@ fun BazaarScreen(
     if (showAddDialog) {
         AddExpenseDialog(
             members = members,
+            bazaarDuties = bazaarDuties,
             language = language,
             onDismiss = { showAddDialog = false },
             onConfirm = { exp ->
@@ -367,21 +390,35 @@ fun BazaarScreen(
 @Composable
 fun AddExpenseDialog(
     members: List<Member>,
+    bazaarDuties: List<BazaarDuty> = emptyList(),
     language: Language,
     onDismiss: () -> Unit,
     onConfirm: (Expense) -> Unit
 ) {
     var title by remember { mutableStateOf("") }
     var amount by remember { mutableStateOf("") }
-    var date by remember { mutableStateOf(SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())) }
-    var selectedPayerId by remember { mutableStateOf(members.firstOrNull()?.id ?: "") }
+    val todayDate = remember { SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date()) }
+    var date by remember { mutableStateOf(todayDate) }
+    val scheduledShopper = remember(date, bazaarDuties) {
+        bazaarDuties.firstOrNull { it.date == date.trim() }
+    }
+    var selectedPayerId by remember(todayDate) {
+        mutableStateOf(
+            bazaarDuties.firstOrNull { it.date == todayDate }?.memberId
+                ?: members.firstOrNull()?.id
+                ?: ""
+        )
+    }
     var category by remember { mutableStateOf("BAZAAR") }
 
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(if (language == Language.ENGLISH) "Add Bazaar Expense" else "নতুন বাজার খরচ যুক্ত করুন") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
                 OutlinedTextField(
                     value = title,
                     onValueChange = { title = it },
@@ -396,10 +433,45 @@ fun AddExpenseDialog(
                 )
                 OutlinedTextField(
                     value = date,
-                    onValueChange = { date = it },
+                    onValueChange = { newDate ->
+                        date = newDate
+                        bazaarDuties.firstOrNull { it.date == newDate.trim() }?.let { match ->
+                            selectedPayerId = match.memberId
+                        }
+                    },
                     label = { Text(if (language == Language.ENGLISH) "Date (YYYY-MM-DD)" else "তারিখ (YYYY-MM-DD)") },
                     modifier = Modifier.fillMaxWidth()
                 )
+
+                if (members.isNotEmpty()) {
+                    Text(
+                        text = if (language == Language.ENGLISH)
+                            "Shopped By${if (scheduledShopper != null) " (Roster: ${scheduledShopper.memberName})" else ""}:"
+                        else
+                            "কে বাজার করেছেন${if (scheduledShopper != null) " (রোস্টার: ${scheduledShopper.memberName})" else ""}:",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        items(members.filter { it.active }) { m ->
+                            val isSelected = selectedPayerId == m.id
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(if (isSelected) EmeraldPrimary else MaterialTheme.colorScheme.surfaceVariant)
+                                    .clickable { selectedPayerId = m.id }
+                                    .padding(horizontal = 10.dp, vertical = 7.dp)
+                            ) {
+                                Text(
+                                    text = m.name,
+                                    fontSize = 12.sp,
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (isSelected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                }
 
                 // Category selector
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

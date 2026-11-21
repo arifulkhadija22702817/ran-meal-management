@@ -192,6 +192,29 @@ service cloud.firestore {
              (!('createdAt' in data) || data.createdAt is timestamp);
     }
 
+    function isValidNotice(data) {
+      return data.messId is string && isValidId(data.messId) &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 100 &&
+             data.message is string && data.message.size() >= 1 && data.message.size() <= 500 &&
+             data.priority is string && data.priority in ['IMPORTANT', 'URGENT'] &&
+             (!('pinned' in data) || data.pinned is bool) &&
+             (!('postedBy' in data) || (data.postedBy is string && data.postedBy.size() <= 120)) &&
+             (!('createdAt' in data) || data.createdAt is timestamp) &&
+             (!('updatedAt' in data) || data.updatedAt is timestamp);
+    }
+
+    function isValidBazaarDuty(data) {
+      return data.messId is string && isValidId(data.messId) &&
+             data.date is string && data.date.size() >= 8 && data.date.size() <= 12 &&
+             data.memberId is string && isValidId(data.memberId) &&
+             data.memberName is string && data.memberName.size() >= 1 && data.memberName.size() <= 80 &&
+             (!('note' in data) || (data.note is string && data.note.size() <= 200)) &&
+             (!('completed' in data) || data.completed is bool) &&
+             (!('assignedBy' in data) || (data.assignedBy is string && data.assignedBy.size() <= 120)) &&
+             (!('createdAt' in data) || data.createdAt is timestamp) &&
+             (!('updatedAt' in data) || data.updatedAt is timestamp);
+    }
+
     // -------------------------------------------------------------
     // User Profiles Collection (Private, Non-Scrapable)
     // -------------------------------------------------------------
@@ -387,6 +410,26 @@ service cloud.firestore {
                          incoming().diff(existing()).affectedKeys().hasOnly(['borrowerName', 'memberId', 'borrowerPhone', 'amount', 'paidAmount', 'date', 'note', 'status', 'updatedAt']) &&
                          isCurrentMessManager(messId);
         allow delete: if isValidId(loanId) && isCurrentMessManager(messId);
+      }
+
+      // Mess Notice Board (Signed-in members can read; only manager can post, edit, delete)
+      match /notices/{noticeId} {
+        allow get, list: if isMessAuthorized(messId);
+        allow create, update: if isValidId(noticeId) &&
+                                 incoming().messId == messId &&
+                                 isValidNotice(incoming()) &&
+                                 isCurrentMessManager(messId);
+        allow delete: if isValidId(noticeId) && isCurrentMessManager(messId);
+      }
+
+      // Bazaar Duty Roster Schedule (Signed-in members can view who shops on which date; manager schedules/updates)
+      match /bazaar_duties/{dutyId} {
+        allow get, list: if isMessAuthorized(messId);
+        allow create, update: if isValidId(dutyId) &&
+                                 incoming().messId == messId &&
+                                 isValidBazaarDuty(incoming()) &&
+                                 isCurrentMessManager(messId);
+        allow delete: if isValidId(dutyId) && isCurrentMessManager(messId);
       }
     }
   }

@@ -231,3 +231,35 @@ data class DepositHistoryRecord(
     @ServerTimestamp val createdAt: Timestamp? = null
 )
 
+const val NOTICE_PRIORITY_IMPORTANT = "IMPORTANT"
+const val NOTICE_PRIORITY_URGENT = "URGENT"
+
+@androidx.annotation.Keep
+@IgnoreExtraProperties
+data class MessNotice(
+    @DocumentId val id: String = "",
+    val messId: String = "",
+    val title: String = "",
+    val message: String = "",
+    val priority: String = NOTICE_PRIORITY_IMPORTANT,
+    val pinned: Boolean = true,
+    val postedBy: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+@androidx.annotation.Keep
+@IgnoreExtraProperties
+data class BazaarDuty(
+    @DocumentId val id: String = "", // Date formatted as YYYY-MM-DD
+    val messId: String = "",
+    val date: String = "",
+    val memberId: String = "",
+    val memberName: String = "",
+    val note: String = "",
+    val completed: Boolean = false,
+    val assignedBy: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+

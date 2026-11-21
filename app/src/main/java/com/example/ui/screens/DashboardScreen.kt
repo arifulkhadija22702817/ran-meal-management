@@ -49,16 +49,20 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.model.AuditLog
+import com.example.data.model.BazaarDuty
 import com.example.data.model.CALCULATION_MODE_FIXED_DAILY
 import com.example.data.model.DailyMeal
 import com.example.data.model.Expense
 import com.example.data.model.Member
+import com.example.data.model.MessNotice
 import com.example.data.model.MessSummary
 import com.example.data.model.Utility
 import com.example.ui.Language
 import com.example.ui.components.MemberPdfStatementDialog
 import com.example.ui.components.MemberUpdateHistoryCard
+import com.example.ui.components.MessNoticeBoardCard
 import com.example.ui.components.StatCard
+import com.example.ui.components.TodayBazaarDutyStrip
 import com.example.ui.theme.AmberSecondary
 import com.example.ui.theme.EmeraldPrimary
 import com.example.ui.theme.PositiveGreen
@@ -72,16 +76,21 @@ fun DashboardScreen(
     expenses: List<Expense> = emptyList(),
     utilities: List<Utility> = emptyList(),
     auditLogs: List<AuditLog> = emptyList(),
+    notices: List<MessNotice> = emptyList(),
+    bazaarDuties: List<BazaarDuty> = emptyList(),
     currentUserDisplayName: String? = null,
     currentMonth: String = "",
     messName: String = "",
     language: Language,
     isAdmin: Boolean,
     onNavigateToMealSheet: () -> Unit,
+    onNavigateToBazaar: (() -> Unit)? = null,
     onNavigateToReports: () -> Unit,
     onNavigateToJomaTk: (() -> Unit)? = null,
     onNavigateToAdminPanel: (() -> Unit)? = null,
-    onToggleCalculationMode: ((String) -> Unit)? = null
+    onToggleCalculationMode: ((String) -> Unit)? = null,
+    onSaveNotice: ((MessNotice, (Boolean, String) -> Unit) -> Unit)? = null,
+    onDeleteNotice: ((String, String) -> Unit)? = null
 ) {
     var showUnauthorizedDialog by remember { mutableStateOf(false) }
     var showMemberPdfDialog by remember { mutableStateOf(false) }
@@ -139,6 +148,26 @@ fun DashboardScreen(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
+        // Ultra-high-visibility Mess Notice Board on Overview:
+        // Hidden completely when no text/notice exists; automatically un-hides when Admin posts in Admin Panel.
+        val activeNotices = notices.filter { it.title.isNotBlank() || it.message.isNotBlank() }
+        if (activeNotices.isNotEmpty()) {
+            item {
+                MessNoticeBoardCard(
+                    notices = activeNotices,
+                    isAdmin = isAdmin,
+                    allowManage = false,
+                    language = language,
+                    onSaveNotice = { draft, onDone ->
+                        onSaveNotice?.invoke(draft, onDone) ?: onDone(false, "")
+                    },
+                    onDeleteNotice = { noticeId, title ->
+                        onDeleteNotice?.invoke(noticeId, title)
+                    }
+                )
+            }
+        }
+
         // High-level banner adapting to current mode
         item {
             val fullBannerStr = com.example.ui.components.formatCurrencyRate(summary.fullMealRate)
@@ -208,6 +237,15 @@ fun DashboardScreen(
                     )
                 }
             }
+        }
+
+        // Today's & Tomorrow's Bazaar Duty Roster Quick Card
+        item {
+            TodayBazaarDutyStrip(
+                duties = bazaarDuties,
+                language = language,
+                onOpenBazaarRoster = { onNavigateToBazaar?.invoke() }
+            )
         }
 
         // Metrics Grid (2x2)

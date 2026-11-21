@@ -5,6 +5,7 @@ import android.util.Log
 import com.example.R
 import com.example.data.model.AdminHandoverRecord
 import com.example.data.model.AuditLog
+import com.example.data.model.BazaarDuty
 import com.example.data.model.CALCULATION_MODE_FIXED_DAILY
 import com.example.data.model.DailyMeal
 import com.example.data.model.EggRecord
@@ -16,6 +17,9 @@ import com.example.data.model.LoanRecord
 import com.example.data.model.Member
 import com.example.data.model.Mess
 import com.example.data.model.MessBackup
+import com.example.data.model.MessNotice
+import com.example.data.model.NOTICE_PRIORITY_IMPORTANT
+import com.example.data.model.NOTICE_PRIORITY_URGENT
 import com.example.data.model.Utility
 import org.json.JSONArray
 import org.json.JSONObject
@@ -2134,6 +2138,217 @@ class MessRepository(
             db.collection("messes").document(messId).collection("audit_logs").document(logId).set(payload).awaitOfflineSafe(500L)
         } catch (e: Exception) {
             Log.w(TAG, "logAudit failed: ${e.message}")
+        }
+    }
+
+    // -----------------------------------------------------------------
+    // Mess Notice Board (গুরুত্বপূর্ণ মেস নোটিশ)
+    // -----------------------------------------------------------------
+
+    fun observeNotices(messId: String = DEFAULT_MESS_ID): Flow<List<MessNotice>> = callbackFlow {
+        val colRef = db.collection("messes").document(messId).collection("notices")
+        val registration = colRef.addSnapshotListener { snapshot, error ->
+            if (error != null) {
+                Log.w(TAG, "observeNotices snapshot error: ${error.message}")
+                return@addSnapshotListener
+            }
+            val notices = snapshot?.toObjects(MessNotice::class.java) ?: emptyList()
+            trySend(
+                notices.sortedWith(
+                    compareByDescending<MessNotice> { it.pinned }
+                        .thenByDescending { it.priority == NOTICE_PRIORITY_URGENT }
+                        .thenByDescending { it.updatedAt?.toDate()?.time ?: it.createdAt?.toDate()?.time ?: 0L }
+                )
+            )
+        }
+        awaitClose { registration.remove() }
+    }
+
+    suspend fun saveNotice(notice: MessNotice): Result<Unit> {
+        val messId = notice.messId.ifBlank { DEFAULT_MESS_ID }
+        val cleanTitle = notice.title.trim().take(100)
+        val cleanMessage = notice.message.trim().take(500)
+        if (cleanTitle.isBlank() || cleanMessage.isBlank()) {
+            return Result.failure(IllegalArgumentException("নোটিশের শিরোনাম ও বিস্তারিত লেখা লিখুন"))
+        }
+        val cleanPriority = if (notice.priority == NOTICE_PRIORITY_URGENT) {
+            NOTICE_PRIORITY_URGENT
+        } else {
+            NOTICE_PRIORITY_IMPORTANT
+        }
+        return try {
+            requireUserId()
+            val colRef = db.collection("messes").document(messId).collection("notices")
+            val isNew = notice.id.isBlank()
+            val docRef = if (isNew) colRef.document() else colRef.document(notice.id)
+            val poster = (auth.currentUser?.email ?: auth.currentUser?.displayName ?: "Manager").take(120)
+
+            val payload = hashMapOf<String, Any>(
+                "messId" to messId,
+                "title" to cleanTitle,
+                "message" to cleanMessage,
+                "priority" to cleanPriority,
+                "pinned" to notice.pinned,
+                "postedBy" to poster,
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            if (isNew) {
+                payload["createdAt"] = FieldValue.serverTimestamp()
+                docRef.set(payload).awaitOfflineSafe()
+            } else {
+                docRef.update(payload).awaitOfflineSafe()
+            }
+            logAudit(
+                action = if (isNew) "ADD_NOTICE" else "EDIT_NOTICE",
+                details = "নোটিশ (${if (cleanPriority == NOTICE_PRIORITY_URGENT) "জরুরি" else "গুরুত্বপূর্ণ"}): $cleanTitle",
+                messId = messId
+            )
+            Result.success(Unit)
+        } catch (e: Exception) {
+            Log.e(TAG, "saveNotice failed", e)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteNotice(messId: String = DEFAULT_MESS_ID, noticeId: String, title: String): Result<Unit> {
+        if (noticeId.isBlank()) {
+            return Result.failure(IllegalArgumentException("Invalid notice ID"))
+        }
+        return try {
+            requireUserId()
+            db.collection("messes").document(messId).collection("notices").document(noticeId).delete().awaitOfflineSafe()
+            logAudit(
+                action = "DELETE_NOTICE",
+                details = "নোটিশ মুছে ফেলা হয়েছে: $title",
+                messId = messId
+            )
+            Result.success(Unit)
+        } catch (e: Exception) {
+            Log.e(TAG, "deleteNotice failed", e)
+            Result.failure(e)
+        }
+    }
+
+    // -----------------------------------------------------------------
+    // Bazaar Duty Roster Schedule (কে কবে বাজার করবে)
+    // -----------------------------------------------------------------
+
+    fun observeBazaarDuties(messId: String = DEFAULT_MESS_ID): Flow<List<BazaarDuty>> = callbackFlow {
+        val colRef = db.collection("messes").document(messId).collection("bazaar_duties")
+        val registration = colRef.addSnapshotListener { snapshot, error ->
+            if (error != null) {
+                Log.w(TAG, "observeBazaarDuties snapshot error: ${error.message}")
+                return@addSnapshotListener
+            }
+            val duties = snapshot?.toObjects(BazaarDuty::class.java) ?: emptyList()
+            trySend(duties.sortedBy { it.date })
+        }
+        awaitClose { registration.remove() }
+    }
+
+    suspend fun saveBazaarDuty(duty: BazaarDuty): Result<Unit> {
+        val messId = duty.messId.ifBlank { DEFAULT_MESS_ID }
+        val cleanDate = duty.date.trim().take(12)
+        val cleanMemberId = duty.memberId.trim().take(128)
+        val cleanMemberName = duty.memberName.trim().take(80)
+        if (cleanDate.length < 8) {
+            return Result.failure(IllegalArgumentException("সঠিক তারিখ নির্বাচন করুন (YYYY-MM-DD)"))
+        }
+        if (cleanMemberId.isBlank() || cleanMemberName.isBlank()) {
+            return Result.failure(IllegalArgumentException("কে বাজার করবে সেই সদস্য নির্বাচন করুন"))
+        }
+
+        val docId = duty.id.ifBlank { cleanDate }.replace(Regex("[^a-zA-Z0-9_\\-]"), "_")
+        val docRef = db.collection("messes").document(messId).collection("bazaar_duties").document(docId)
+
+        return try {
+            requireUserId()
+            val existingSnap = try {
+                docRef.get().await()
+            } catch (e: Exception) {
+                try {
+                    docRef.get(com.google.firebase.firestore.Source.CACHE).await()
+                } catch (_: Exception) {
+                    null
+                }
+            }
+            val hasCreatedAt = existingSnap?.exists() == true && existingSnap.getTimestamp("createdAt") != null
+            val assignedBy = (auth.currentUser?.email ?: auth.currentUser?.displayName ?: "Manager").take(120)
+
+            val payload = hashMapOf<String, Any>(
+                "messId" to messId,
+                "date" to cleanDate,
+                "memberId" to cleanMemberId,
+                "memberName" to cleanMemberName,
+                "note" to duty.note.trim().take(200),
+                "completed" to duty.completed,
+                "assignedBy" to assignedBy,
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            if (!hasCreatedAt) {
+                payload["createdAt"] = FieldValue.serverTimestamp()
+            }
+
+            docRef.set(payload, SetOptions.merge()).awaitOfflineSafe()
+            logAudit(
+                action = "SCHEDULE_BAZAAR",
+                details = "$cleanDate তারিখে বাজার পালা নির্ধারিত হয়েছে: $cleanMemberName",
+                messId = messId
+            )
+            Result.success(Unit)
+        } catch (e: Exception) {
+            Log.e(TAG, "saveBazaarDuty failed", e)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun toggleBazaarDutyCompleted(
+        messId: String = DEFAULT_MESS_ID,
+        duty: BazaarDuty,
+        completed: Boolean
+    ): Result<Unit> {
+        val docId = duty.id.ifBlank { duty.date }
+        if (docId.isBlank()) return Result.failure(IllegalArgumentException("Invalid duty ID"))
+        return try {
+            requireUserId()
+            db.collection("messes").document(messId).collection("bazaar_duties").document(docId)
+                .update(
+                    mapOf(
+                        "completed" to completed,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+                .awaitOfflineSafe()
+            logAudit(
+                action = "BAZAAR_DUTY_STATUS",
+                details = "${duty.date} — ${duty.memberName}-এর বাজার ${if (completed) "সম্পন্ন" else "বাকি"} চিহ্নিত করা হয়েছে",
+                messId = messId
+            )
+            Result.success(Unit)
+        } catch (e: Exception) {
+            Log.e(TAG, "toggleBazaarDutyCompleted failed", e)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteBazaarDuty(
+        messId: String = DEFAULT_MESS_ID,
+        dutyId: String,
+        summaryLabel: String
+    ): Result<Unit> {
+        if (dutyId.isBlank()) return Result.failure(IllegalArgumentException("Invalid duty ID"))
+        return try {
+            requireUserId()
+            db.collection("messes").document(messId).collection("bazaar_duties").document(dutyId).delete().awaitOfflineSafe()
+            logAudit(
+                action = "DELETE_BAZAAR_DUTY",
+                details = "বাজার পালা মুছে ফেলা হয়েছে: $summaryLabel",
+                messId = messId
+            )
+            Result.success(Unit)
+        } catch (e: Exception) {
+            Log.e(TAG, "deleteBazaarDuty failed", e)
+            Result.failure(e)
         }
     }
 }

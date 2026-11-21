@@ -28,6 +28,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material.icons.filled.AdminPanelSettings
+import androidx.compose.material.icons.filled.Campaign
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
@@ -83,6 +84,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.model.AdminHandoverRecord
 import com.example.data.model.AuditLog
+import com.example.data.model.BazaarDuty
 import com.example.data.model.CALCULATION_MODE_BAZAAR_RATE
 import com.example.data.model.CALCULATION_MODE_FIXED_DAILY
 import com.example.data.model.LOAN_STATUS_PAID
@@ -90,11 +92,14 @@ import com.example.data.model.LoanRecord
 import com.example.data.model.Member
 import com.example.data.model.Mess
 import com.example.data.model.MessBackup
+import com.example.data.model.MessNotice
 import com.example.ui.Language
 import com.example.ui.components.AdminDangerZoneSection
 import com.example.ui.components.AdminManualMealRateCard
 import com.example.ui.components.AdminPrivateLoansCard
+import com.example.ui.components.BazaarRosterSection
 import com.example.ui.components.ChangeAdminPasswordDialog
+import com.example.ui.components.MessNoticeBoardCard
 import com.example.ui.components.PasswordRequirementChecklist
 import com.example.ui.components.drawLazyListScrollbar
 import com.example.ui.components.drawVerticalScrollbar
@@ -115,6 +120,7 @@ private enum class AdminWorkspaceTab(
 ) {
     HISTORY("আপডেট হিস্ট্রি", "Update Log", Icons.Default.History, "admin_tab_history"),
     RATES("হিসাব ও রেট", "Rates & Mode", Icons.Default.Tune, "admin_tab_rates"),
+    NOTICE_ROSTER("নোটিশ ও বাজার", "Notice & Roster", Icons.Default.Campaign, "admin_tab_notice_roster"),
     LOANS("টাকা ধার", "Loans", Icons.Default.AccountBalance, "admin_tab_loans"),
     MANAGE("ব্যবস্থাপনা", "Manage & Reset", Icons.Default.Settings, "admin_tab_manage")
 }
@@ -127,6 +133,8 @@ fun AdminAuditScreen(
     loans: List<LoanRecord> = emptyList(),
     members: List<Member> = emptyList(),
     backups: List<MessBackup> = emptyList(),
+    notices: List<MessNotice> = emptyList(),
+    bazaarDuties: List<BazaarDuty> = emptyList(),
     isAdmin: Boolean,
     language: Language,
     onTransferManager: (newEmail: String, note: String, onDone: (Boolean) -> Unit) -> Unit = { _, _, _ -> },
@@ -141,7 +149,12 @@ fun AdminAuditScreen(
     onDeleteMember: (memberId: String, memberName: String) -> Unit = { _, _ -> },
     onResetData: (password: String, label: String, onComplete: (Boolean, String) -> Unit) -> Unit = { _, _, _ -> },
     onRestoreBackup: (backupId: String, onComplete: (Boolean, String) -> Unit) -> Unit = { _, _ -> },
-    onCreateBackup: (label: String, onComplete: (Boolean, String) -> Unit) -> Unit = { _, _ -> }
+    onCreateBackup: (label: String, onComplete: (Boolean, String) -> Unit) -> Unit = { _, _ -> },
+    onSaveNotice: (MessNotice, (Boolean, String) -> Unit) -> Unit = { _, onDone -> onDone(false, "") },
+    onDeleteNotice: (String, String) -> Unit = { _, _ -> },
+    onSaveBazaarDuty: (BazaarDuty, (Boolean, String) -> Unit) -> Unit = { _, onDone -> onDone(false, "") },
+    onToggleBazaarDutyCompleted: (BazaarDuty, Boolean) -> Unit = { _, _ -> },
+    onDeleteBazaarDuty: (String, String) -> Unit = { _, _ -> }
 ) {
     val isDark = isSystemInDarkTheme()
     val isBengali = language == Language.BENGALI
@@ -321,6 +334,7 @@ fun AdminAuditScreen(
                         val isSelected = selectedTab == tab
                         val activeBg = when (tab) {
                             AdminWorkspaceTab.RATES -> Color(0xFF2563EB)
+                            AdminWorkspaceTab.NOTICE_ROSTER -> Color(0xFFD97706)
                             AdminWorkspaceTab.LOANS -> Color(0xFF7C3AED)
                             AdminWorkspaceTab.MANAGE -> Color(0xFFDC2626)
                             AdminWorkspaceTab.HISTORY -> EmeraldPrimary
@@ -557,6 +571,74 @@ fun AdminAuditScreen(
                         onSaveRates = onSaveMealRates
                     )
                 }
+            }
+        }
+
+        // TAB 1.5: NOTICE BOARD & BAZAAR DUTY ROSTER MANAGEMENT
+        if (isAdmin && selectedTab == AdminWorkspaceTab.NOTICE_ROSTER) {
+            item {
+                val activeNoticesCount = notices.count { it.title.isNotBlank() || it.message.isNotBlank() }
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = if (activeNoticesCount > 0) Color(0xFFFEF3C7) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
+                        border = BorderStroke(
+                            1.2.dp,
+                            if (activeNoticesCount > 0) Color(0xFFD97706) else MaterialTheme.colorScheme.outlineVariant
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Info,
+                                contentDescription = null,
+                                tint = if (activeNoticesCount > 0) Color(0xFFB45309) else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = if (activeNoticesCount > 0) {
+                                    if (isBengali)
+                                        "🟢 ওভারভিউ (হোম) ট্যাবে দৃশ্যমান: বর্তমানে ${activeNoticesCount}টি নোটিশ উজ্জ্বলভাবে দেখানো হচ্ছে। সব নোটিশ মুছলে ওভারভিউ থেকে অটো হাইড হয়ে যাবে।"
+                                    else
+                                        "🟢 Visible on Overview: $activeNoticesCount active notice(s) are highlighted for all members. Clear/delete notices to auto-hide on Overview."
+                                } else {
+                                    if (isBengali)
+                                        "⚪ ওভারভিউতে হাইড করা আছে: এখন কোনো নোটিশ লেখা নেই। '+ নতুন নোটিশ' যোগ করলেই সাথে সাথে ওভারভিউ ট্যাবে উজ্জ্বলভাবে শো করবে।"
+                                    else
+                                        "⚪ Hidden on Overview: No notice text set. Add a notice below and it will un-hide & shine on the Overview tab."
+                                },
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (activeNoticesCount > 0) Color(0xFF78350F) else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+
+                    MessNoticeBoardCard(
+                        notices = notices,
+                        isAdmin = isAdmin,
+                        allowManage = true,
+                        language = language,
+                        onSaveNotice = onSaveNotice,
+                        onDeleteNotice = onDeleteNotice
+                    )
+                }
+            }
+
+            item {
+                BazaarRosterSection(
+                    duties = bazaarDuties,
+                    members = members,
+                    isAdmin = isAdmin,
+                    language = language,
+                    onSaveDuty = onSaveBazaarDuty,
+                    onToggleCompleted = onToggleBazaarDutyCompleted,
+                    onDeleteDuty = onDeleteBazaarDuty
+                )
             }
         }
 

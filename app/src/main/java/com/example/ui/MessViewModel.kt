@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.model.AdminHandoverRecord
 import com.example.data.model.AuditLog
+import com.example.data.model.BazaarDuty
 import com.example.data.model.DailyMeal
 import com.example.data.model.DEPOSIT_TYPE_CASH
 import com.example.data.model.DEPOSIT_TYPE_RICE
@@ -15,6 +16,7 @@ import com.example.data.model.LoanRecord
 import com.example.data.model.Member
 import com.example.data.model.Mess
 import com.example.data.model.MessBackup
+import com.example.data.model.MessNotice
 import com.example.data.model.MessSummary
 import com.example.data.model.Utility
 import com.example.data.repository.MessRepository
@@ -211,6 +213,24 @@ class MessViewModel(
         if (uid == null) flowOf(emptyList())
         else repository.observeAuthorizedMembers().catch { e ->
             android.util.Log.e("MessViewModel", "observeAuthorizedMembers flow error: ${e.message}", e)
+            emit(emptyList())
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val noticesState: StateFlow<List<MessNotice>> = authUidFlow.flatMapLatest { uid ->
+        if (uid == null) flowOf(emptyList())
+        else repository.observeNotices().catch { e ->
+            android.util.Log.e("MessViewModel", "observeNotices flow error: ${e.message}", e)
+            emit(emptyList())
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val bazaarDutiesState: StateFlow<List<BazaarDuty>> = authUidFlow.flatMapLatest { uid ->
+        if (uid == null) flowOf(emptyList())
+        else repository.observeBazaarDuties().catch { e ->
+            android.util.Log.e("MessViewModel", "observeBazaarDuties flow error: ${e.message}", e)
             emit(emptyList())
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -1660,6 +1680,112 @@ class MessViewModel(
                     "Backup failed: ${e.message}"
                 _userMessage.value = errorMsg
                 onResult(false, errorMsg)
+            }
+        }
+    }
+
+    // --- Mess Notice Board Actions (Admin Only) ---
+
+    fun saveNotice(notice: MessNotice, onDone: (Boolean, String) -> Unit = { _, _ -> }) {
+        if (!requireAdminOrShowError()) {
+            onDone(false, "Admin authorization required")
+            return
+        }
+        viewModelScope.launch {
+            _isOperationLoading.value = true
+            val result = repository.saveNotice(notice)
+            _isOperationLoading.value = false
+            result.onSuccess {
+                val msg = if (_currentLanguage.value == Language.BENGALI)
+                    "📢 মেস নোটিশ সফলভাবে প্রকাশ করা হয়েছে!"
+                else
+                    "📢 Mess notice published!"
+                _userMessage.value = msg
+                onDone(true, msg)
+            }.onFailure { err ->
+                val msg = err.message ?: "Failed to publish notice"
+                _userMessage.value = msg
+                onDone(false, msg)
+            }
+        }
+    }
+
+    fun deleteNotice(noticeId: String, title: String) {
+        if (!requireAdminOrShowError()) return
+        val messId = messState.value?.id?.ifBlank { MessRepository.DEFAULT_MESS_ID } ?: MessRepository.DEFAULT_MESS_ID
+        viewModelScope.launch {
+            _isOperationLoading.value = true
+            val result = repository.deleteNotice(messId, noticeId, title)
+            _isOperationLoading.value = false
+            result.onSuccess {
+                _userMessage.value = if (_currentLanguage.value == Language.BENGALI)
+                    "নোটিশ মুছে ফেলা হয়েছে"
+                else
+                    "Notice deleted"
+            }.onFailure { err ->
+                _userMessage.value = "Failed: ${err.message}"
+            }
+        }
+    }
+
+    // --- Bazaar Duty Roster Schedule Actions (Admin Only) ---
+
+    fun saveBazaarDuty(duty: BazaarDuty, onDone: (Boolean, String) -> Unit = { _, _ -> }) {
+        if (!requireAdminOrShowError()) {
+            onDone(false, "Admin authorization required")
+            return
+        }
+        viewModelScope.launch {
+            _isOperationLoading.value = true
+            val result = repository.saveBazaarDuty(duty)
+            _isOperationLoading.value = false
+            result.onSuccess {
+                val msg = if (_currentLanguage.value == Language.BENGALI)
+                    "🛒 ${duty.date} তারিখে ${duty.memberName}-এর বাজার পালা নির্ধারিত হয়েছে!"
+                else
+                    "🛒 Bazaar duty assigned for ${duty.date}: ${duty.memberName}"
+                _userMessage.value = msg
+                onDone(true, msg)
+            }.onFailure { err ->
+                val msg = err.message ?: "Failed to save bazaar schedule"
+                _userMessage.value = msg
+                onDone(false, msg)
+            }
+        }
+    }
+
+    fun toggleBazaarDutyCompleted(duty: BazaarDuty, completed: Boolean) {
+        if (!requireAdminOrShowError()) return
+        val messId = messState.value?.id?.ifBlank { MessRepository.DEFAULT_MESS_ID } ?: MessRepository.DEFAULT_MESS_ID
+        viewModelScope.launch {
+            val result = repository.toggleBazaarDutyCompleted(messId, duty, completed)
+            result.onSuccess {
+                _userMessage.value = if (_currentLanguage.value == Language.BENGALI) {
+                    if (completed) "✅ ${duty.memberName}-এর বাজার সম্পন্ন চিহ্নিত হয়েছে"
+                    else "⏳ ${duty.memberName}-এর বাজার বাকি হিসেবে চিহ্নিত হয়েছে"
+                } else {
+                    if (completed) "✅ Marked completed for ${duty.memberName}" else "⏳ Marked pending"
+                }
+            }.onFailure { err ->
+                _userMessage.value = "Failed: ${err.message}"
+            }
+        }
+    }
+
+    fun deleteBazaarDuty(dutyId: String, summaryLabel: String) {
+        if (!requireAdminOrShowError()) return
+        val messId = messState.value?.id?.ifBlank { MessRepository.DEFAULT_MESS_ID } ?: MessRepository.DEFAULT_MESS_ID
+        viewModelScope.launch {
+            _isOperationLoading.value = true
+            val result = repository.deleteBazaarDuty(messId, dutyId, summaryLabel)
+            _isOperationLoading.value = false
+            result.onSuccess {
+                _userMessage.value = if (_currentLanguage.value == Language.BENGALI)
+                    "বাজার পালা বাতিল করা হয়েছে"
+                else
+                    "Bazaar duty removed"
+            }.onFailure { err ->
+                _userMessage.value = "Failed: ${err.message}"
             }
         }
     }
