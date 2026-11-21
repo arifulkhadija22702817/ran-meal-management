@@ -859,8 +859,24 @@ class MessViewModel(
             createdAt = existingDaily?.createdAt
         )
 
+        val membersById = membersState.value.associateBy { it.id }
+        val activeCopiedNames = copiedMemberMeals.entries.mapNotNull { (mId, map) ->
+            val sum = (map["b"] ?: 0.0) + (map["l"] ?: 0.0) + (map["d"] ?: 0.0)
+            if (sum > 0.0) membersById[mId]?.name else null
+        }
+        val namesSummary = if (activeCopiedNames.isNotEmpty()) {
+            activeCopiedNames.joinToString(", ")
+        } else {
+            "সকল সদস্য"
+        }
+        val copyAuditDetails = "পূর্বদিন ($prevDate) থেকে $targetDate-এ মিল কপি (${activeCopiedNames.size} জন): $namesSummary • মোট: স=$totalB, দু=$totalL, রা=$totalD"
+
         viewModelScope.launch {
-            val result = repository.saveDailyMeal(newDailyMeal)
+            val result = repository.saveDailyMeal(
+                meal = newDailyMeal,
+                auditDetails = copyAuditDetails,
+                auditAction = "COPY_MEALS"
+            )
             result.onSuccess {
                 if (!silent) {
                     repository.markMealDateCopied(targetDate)
@@ -954,9 +970,11 @@ class MessViewModel(
                 "🔒 24 hours have passed since 1st update! This day's meal data is auto-blocked."
             return
         }
+        val memberName = membersState.value.firstOrNull { it.id == memberId }?.name ?: memberId
         viewModelScope.launch {
             val existingMeals = existingDaily?.memberMeals?.toMutableMap() ?: mutableMapOf()
             val memberEntry = existingMeals[memberId]?.toMutableMap() ?: mutableMapOf()
+            val prevValue = memberEntry[mealType] ?: 0.0
 
             memberEntry[mealType] = value
             existingMeals[memberId] = memberEntry
@@ -977,9 +995,21 @@ class MessViewModel(
                 createdAt = existingDaily?.createdAt
             )
 
-            val result = repository.saveDailyMeal(updatedDailyMeal)
+            val mealLabel = com.example.util.AuditLogHelper.formatMealTypeLabel(mealType, true)
+            val oldLabel = com.example.util.AuditLogHelper.formatMealCountLabel(prevValue, true)
+            val newLabel = com.example.util.AuditLogHelper.formatMealCountLabel(value, true)
+            val auditDetails = "$memberName — $date ($mealLabel: $oldLabel ➔ $newLabel) • দিনের মোট: স=$totalB, দু=$totalL, রা=$totalD"
+
+            val result = repository.saveDailyMeal(
+                meal = updatedDailyMeal,
+                auditDetails = auditDetails,
+                auditAction = "EDIT_MEAL"
+            )
             result.onSuccess {
-                _userMessage.value = if (_currentLanguage.value == Language.BENGALI) "মিল আপডেট সফল হয়েছে" else "Meal updated successfully"
+                _userMessage.value = if (_currentLanguage.value == Language.BENGALI)
+                    "$memberName-এর মিল আপডেট সফল হয়েছে"
+                else
+                    "Meal updated for $memberName"
             }.onFailure { err ->
                 _userMessage.value = "Failed: ${err.message}"
             }
@@ -1000,6 +1030,7 @@ class MessViewModel(
                 "🔒 24 hours have passed since 1st update! This day's meal data is auto-blocked."
             return
         }
+        val memberName = membersState.value.firstOrNull { it.id == memberId }?.name ?: memberId
         viewModelScope.launch {
             val existingMeals = existingDaily?.memberMeals?.toMutableMap() ?: mutableMapOf()
             val memberEntry = existingMeals[memberId]?.toMutableMap() ?: mutableMapOf()
@@ -1033,12 +1064,19 @@ class MessViewModel(
                 createdAt = existingDaily?.createdAt
             )
 
-            val result = repository.saveDailyMeal(updatedDailyMeal)
+            val actionText = if (turnOn) "পুরো দিনের মিল চালু (১+১+১)" else "পুরো দিনের মিল বন্ধ (০+০+০)"
+            val auditDetails = "$memberName — $date: $actionText • দিনের মোট: স=$totalB, দু=$totalL, রা=$totalD"
+
+            val result = repository.saveDailyMeal(
+                meal = updatedDailyMeal,
+                auditDetails = auditDetails,
+                auditAction = "EDIT_MEAL"
+            )
             result.onSuccess {
                 _userMessage.value = if (_currentLanguage.value == Language.BENGALI) {
-                    if (turnOn) "উপস্থিতি: মিল চালু করা হয়েছে" else "উপস্থিতি: মিল বন্ধ করা হয়েছে"
+                    if (turnOn) "$memberName-এর মিল চালু করা হয়েছে" else "$memberName-এর মিল বন্ধ করা হয়েছে"
                 } else {
-                    if (turnOn) "Meal attendance turned ON" else "Meal attendance turned OFF"
+                    if (turnOn) "Meal attendance turned ON for $memberName" else "Meal attendance turned OFF for $memberName"
                 }
             }.onFailure { err ->
                 _userMessage.value = "Failed: ${err.message}"
@@ -1120,9 +1158,10 @@ class MessViewModel(
                 return
             }
         }
+        val payerName = membersState.value.firstOrNull { it.id == expense.payerMemberId }?.name
         viewModelScope.launch {
             _isOperationLoading.value = true
-            val result = repository.saveExpense(expense)
+            val result = repository.saveExpense(expense, payerName = payerName)
             _isOperationLoading.value = false
             result.onSuccess {
                 _userMessage.value = if (_currentLanguage.value == Language.BENGALI) "বাজার খরচ সংরক্ষিত হয়েছে" else "Expense saved"

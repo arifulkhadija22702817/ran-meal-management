@@ -48,15 +48,16 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.model.AuditLog
 import com.example.data.model.CALCULATION_MODE_FIXED_DAILY
 import com.example.data.model.DailyMeal
-import com.example.data.model.EggSummary
 import com.example.data.model.Expense
 import com.example.data.model.Member
 import com.example.data.model.MessSummary
 import com.example.data.model.Utility
 import com.example.ui.Language
 import com.example.ui.components.MemberPdfStatementDialog
+import com.example.ui.components.MemberUpdateHistoryCard
 import com.example.ui.components.StatCard
 import com.example.ui.theme.AmberSecondary
 import com.example.ui.theme.EmeraldPrimary
@@ -66,11 +67,11 @@ import java.util.Locale
 @Composable
 fun DashboardScreen(
     summary: MessSummary,
-    eggSummary: EggSummary? = null,
     members: List<Member> = emptyList(),
     dailyMeals: List<DailyMeal> = emptyList(),
     expenses: List<Expense> = emptyList(),
     utilities: List<Utility> = emptyList(),
+    auditLogs: List<AuditLog> = emptyList(),
     currentUserDisplayName: String? = null,
     currentMonth: String = "",
     messName: String = "",
@@ -78,7 +79,6 @@ fun DashboardScreen(
     isAdmin: Boolean,
     onNavigateToMealSheet: () -> Unit,
     onNavigateToReports: () -> Unit,
-    onNavigateToEggStock: (() -> Unit)? = null,
     onNavigateToJomaTk: (() -> Unit)? = null,
     onNavigateToAdminPanel: (() -> Unit)? = null,
     onToggleCalculationMode: ((String) -> Unit)? = null
@@ -318,66 +318,6 @@ fun DashboardScreen(
             }
         }
 
-        // Egg Inventory Summary Item
-        if (eggSummary != null) {
-            item {
-                Card(
-                    onClick = { onNavigateToEggStock?.invoke() },
-                    shape = RoundedCornerShape(14.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Box(
-                                modifier = Modifier
-                                    .size(38.dp)
-                                    .clip(CircleShape)
-                                    .background(AmberSecondary.copy(alpha = 0.2f)),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Restaurant,
-                                    contentDescription = null,
-                                    tint = AmberSecondary,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                            Spacer(modifier = Modifier.width(10.dp))
-                            Column {
-                                Text(
-                                    text = if (language == Language.ENGLISH) "Egg Inventory Stock" else "ডিমের বর্তমান মজুদ",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                Text(
-                                    text = if (language == Language.ENGLISH)
-                                        "Bought: ${eggSummary.totalPurchased} • Eaten: ${eggSummary.totalConsumed} • Damaged: ${eggSummary.totalDamaged}"
-                                    else
-                                        "কেনা: ${eggSummary.totalPurchased} • খাওয়া: ${eggSummary.totalConsumed} • নষ্ট: ${eggSummary.totalDamaged}",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
-                                )
-                            }
-                        }
-
-                        Text(
-                            text = "${eggSummary.currentStock} ${if (language == Language.ENGLISH) "Eggs" else "টি"}",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = if (eggSummary.currentStock <= 5) MaterialTheme.colorScheme.error else AmberSecondary
-                        )
-                    }
-                }
-            }
-        }
-
         // Quick Action Buttons
         item {
             Row(
@@ -532,6 +472,18 @@ fun DashboardScreen(
                     }
                 }
             }
+        }
+
+        // Member-Visible Update History Card (Who, What & Exact Date/Time)
+        item {
+            Spacer(modifier = Modifier.height(4.dp))
+            MemberUpdateHistoryCard(
+                auditLogs = auditLogs,
+                members = members,
+                language = language,
+                initialExpanded = false,
+                testTagPrefix = "dashboard_update_history"
+            )
         }
     }
 }

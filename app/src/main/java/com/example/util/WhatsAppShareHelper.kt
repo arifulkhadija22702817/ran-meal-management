@@ -165,11 +165,6 @@ object WhatsAppShareHelper {
             🛒 *আজকের বাজার খরচ*:
             $bazaarText
             • সর্বমোট দৈনিক বাজার: ৳${String.format(Locale.US, "%.0f", totalBazaarToday)}
-
-            🥚 *ডিমের হিসাব ও স্টক*:
-            • আজকের খাওয়া ডিম: ${eggRecord?.consumedCount ?: 0} টি
-            • আজকের কেনা ডিম: ${eggRecord?.purchasedCount ?: 0} টি
-            • বর্তমান অবশিষ্ট মজুদ ডিম: ${eggSummary?.currentStock ?: 0} টি
             ━━━━━━━━━━━━━━━━━━━━━
             _Meal Management App থেকে স্বয়ংক্রিয়ভাবে মেস গ্রুপে প্রেরিত_
         """.trimIndent()
@@ -206,12 +201,6 @@ object WhatsAppShareHelper {
             • সদস্যদের মোট জমা চাউল: ${String.format(Locale.US, "%.1f", summary.totalPotsDeposited)} পট
             • সর্বমোট খাওয়া চাউল: ${String.format(Locale.US, "%.1f", summary.totalPotsConsumed)} পট
             • মেসের অবশিষ্ট চাউল: ${String.format(Locale.US, "%.1f", summary.remainingMessPots)} পট
-
-            🥚 *ডিমের হিসাব*:
-            • চলতি মাসের মোট কেনা: ${eggSummary?.totalPurchased ?: 0} টি
-            • চলতি মাসের মোট খাওয়া: ${eggSummary?.totalConsumed ?: 0} টি
-            • নষ্ট / ভাঙা ডিম: ${eggSummary?.totalDamaged ?: 0} টি
-            • বর্তমান অবশিষ্ট মজুদ: ${eggSummary?.currentStock ?: 0} টি
             ━━━━━━━━━━━━━━━━━━━━━
             _Meal Management App থেকে স্বয়ংক্রিয়ভাবে মেস গ্রুপে প্রেরিত_
         """.trimIndent()

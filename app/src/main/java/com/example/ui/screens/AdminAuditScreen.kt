@@ -3,6 +3,7 @@ package com.example.ui.screens
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -13,16 +14,22 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.ExpandLess
@@ -33,21 +40,13 @@ import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Warning
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.material.icons.filled.Shield
-import com.example.data.model.MessBackup
-import com.example.ui.components.AdminDangerZoneSection
-import com.example.ui.components.AdminManualMealRateCard
-import com.example.ui.components.AdminPrivateLoansCard
-import com.example.ui.components.ChangeAdminPasswordDialog
-import com.example.ui.components.PasswordRequirementChecklist
-import com.example.ui.components.formatCurrencyRate
-import com.example.util.AdminPasswordValidator
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -56,8 +55,8 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -69,36 +68,55 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.model.AdminHandoverRecord
 import com.example.data.model.AuditLog
 import com.example.data.model.CALCULATION_MODE_BAZAAR_RATE
 import com.example.data.model.CALCULATION_MODE_FIXED_DAILY
+import com.example.data.model.LOAN_STATUS_PAID
 import com.example.data.model.LoanRecord
 import com.example.data.model.Member
 import com.example.data.model.Mess
+import com.example.data.model.MessBackup
 import com.example.ui.Language
+import com.example.ui.components.AdminDangerZoneSection
+import com.example.ui.components.AdminManualMealRateCard
+import com.example.ui.components.AdminPrivateLoansCard
+import com.example.ui.components.ChangeAdminPasswordDialog
+import com.example.ui.components.PasswordRequirementChecklist
+import com.example.ui.components.drawLazyListScrollbar
+import com.example.ui.components.drawVerticalScrollbar
+import com.example.ui.components.formatCurrencyRate
 import com.example.ui.theme.AmberSecondary
 import com.example.ui.theme.EmeraldPrimary
+import com.example.util.AdminPasswordValidator
+import com.example.util.AuditCategoryFilter
+import com.example.util.AuditLogHelper
 import java.text.SimpleDateFormat
 import java.util.Locale
 
-private enum class AuditFilterCategory(val bnLabel: String, val enLabel: String) {
-    ALL("সব আপডেট", "All"),
-    MEALS("মিল", "Meals"),
-    DEPOSITS("জমা ও চাউল", "Cash & Rice"),
-    BAZAAR("বাজার", "Bazaar"),
-    UTILITY_EGG("ইউটিলিটি ও ডিম", "Utility & Egg"),
-    SYSTEM("রিসেট ও সিস্টেম", "Reset & Admin")
+private enum class AdminWorkspaceTab(
+    val bnLabel: String,
+    val enLabel: String,
+    val icon: ImageVector,
+    val tag: String
+) {
+    HISTORY("আপডেট হিস্ট্রি", "Update Log", Icons.Default.History, "admin_tab_history"),
+    RATES("হিসাব ও রেট", "Rates & Mode", Icons.Default.Tune, "admin_tab_rates"),
+    LOANS("টাকা ধার", "Loans", Icons.Default.AccountBalance, "admin_tab_loans"),
+    MANAGE("ব্যবস্থাপনা", "Manage & Reset", Icons.Default.Settings, "admin_tab_manage")
 }
 
 @Composable
@@ -125,33 +143,27 @@ fun AdminAuditScreen(
     onRestoreBackup: (backupId: String, onComplete: (Boolean, String) -> Unit) -> Unit = { _, _ -> },
     onCreateBackup: (label: String, onComplete: (Boolean, String) -> Unit) -> Unit = { _, _ -> }
 ) {
+    val isDark = isSystemInDarkTheme()
+    val isBengali = language == Language.BENGALI
     val isFixedDaily = (mess?.calculationMode ?: CALCULATION_MODE_FIXED_DAILY) == CALCULATION_MODE_FIXED_DAILY
+
+    var selectedTab by rememberSaveable { mutableStateOf(AdminWorkspaceTab.RATES) }
     var showTransferDialog by remember { mutableStateOf(false) }
     var showChangePasswordDialog by remember { mutableStateOf(false) }
     var showMemberDeleteList by remember { mutableStateOf(true) }
     var memberSearchQuery by remember { mutableStateOf("") }
     var memberToDelete by remember { mutableStateOf<Member?>(null) }
-    var selectedAuditCategory by remember { mutableStateOf(AuditFilterCategory.ALL) }
 
-    val filteredAuditLogs = remember(auditLogs, selectedAuditCategory) {
-        when (selectedAuditCategory) {
-            AuditFilterCategory.ALL -> auditLogs
-            AuditFilterCategory.MEALS -> auditLogs.filter { it.action.contains("MEAL", ignoreCase = true) }
-            AuditFilterCategory.DEPOSITS -> auditLogs.filter {
-                it.action.contains("DEPOSIT", ignoreCase = true) || it.action.contains("CASH", ignoreCase = true) || it.action.contains("RICE", ignoreCase = true)
-            }
-            AuditFilterCategory.BAZAAR -> auditLogs.filter { it.action.contains("EXPENSE", ignoreCase = true) }
-            AuditFilterCategory.UTILITY_EGG -> auditLogs.filter {
-                it.action.contains("UTILITY", ignoreCase = true) || it.action.contains("EGG", ignoreCase = true)
-            }
-            AuditFilterCategory.SYSTEM -> auditLogs.filter {
-                it.action.contains("RESET", ignoreCase = true) ||
-                    it.action.contains("BACKUP", ignoreCase = true) ||
-                    it.action.contains("ADMIN", ignoreCase = true) ||
-                    it.action.contains("CALC", ignoreCase = true) ||
-                    it.action.contains("MEMBER", ignoreCase = true)
-            }
-        }
+    var selectedAuditCategory by remember { mutableStateOf(AuditCategoryFilter.ALL) }
+    var auditSearchQuery by remember { mutableStateOf("") }
+    var selectedAuditMemberName by remember { mutableStateOf<String?>(null) }
+
+    val effectiveAuditQuery = remember(auditSearchQuery, selectedAuditMemberName) {
+        selectedAuditMemberName ?: auditSearchQuery
+    }
+
+    val filteredAuditLogs = remember(auditLogs, selectedAuditCategory, effectiveAuditQuery) {
+        AuditLogHelper.filterLogs(auditLogs, selectedAuditCategory, effectiveAuditQuery)
     }
 
     val filteredMembersForDelete = remember(members, memberSearchQuery) {
@@ -164,130 +176,196 @@ fun AdminAuditScreen(
         }
     }
 
+    val totalLoanDue = remember(loans) {
+        loans.filter { it.status != LOAN_STATUS_PAID && it.remainingAmount > 0.0 }
+            .sumOf { it.remainingAmount }
+    }
+
+    val listState = rememberLazyListState()
+    val dateFormat = remember { SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.US) }
+
     LazyColumn(
+        state = listState,
         modifier = Modifier
             .fillMaxSize()
+            .drawLazyListScrollbar(listState)
             .testTag("admin_audit_screen"),
-        contentPadding = PaddingValues(16.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 18.dp, top = 14.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // Admin Governance & Monthly Manager Transition Card
+        // 1. Clean Compact Admin Control Header + 4-Metric Summary Strip
         item {
             Card(
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f))
+                shape = RoundedCornerShape(18.dp),
+                colors = CardDefaults.cardColors(
+                    containerColor = if (isDark) Color(0xFF0F172A) else Color(0xFFF8FAFC)
+                ),
+                border = BorderStroke(1.2.dp, EmeraldPrimary.copy(alpha = 0.4f)),
+                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+                modifier = Modifier.fillMaxWidth()
             ) {
-                Column(modifier = Modifier.padding(16.dp)) {
+                Column(modifier = Modifier.padding(14.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = if (language == Language.ENGLISH) "Mess Manager Governance" else "মেস ম্যানেজার ও অ্যাডমিন নিয়ন্ত্রণ",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                        Box(
-                            modifier = Modifier
-                                .size(44.dp)
-                                .clip(CircleShape)
-                                .background(AmberSecondary.copy(alpha = 0.2f)),
-                            contentAlignment = Alignment.Center
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.weight(1f)
                         ) {
-                            Icon(
-                                imageVector = Icons.Default.AdminPanelSettings,
-                                contentDescription = null,
-                                tint = AmberSecondary,
-                                modifier = Modifier.size(24.dp)
+                            Box(
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .clip(CircleShape)
+                                    .background(EmeraldPrimary.copy(alpha = 0.16f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.AdminPanelSettings,
+                                    contentDescription = null,
+                                    tint = EmeraldPrimary,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Column {
+                                Text(
+                                    text = if (isBengali) "অ্যাডমিন কন্ট্রোল প্যানেল" else "Admin Control Center",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.ExtraBold
+                                )
+                                Text(
+                                    text = "${if (isBengali) "ম্যানেজার:" else "Manager:"} ${mess?.managerEmail?.ifBlank { "Not set" } ?: "Not set"}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = EmeraldPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+
+                        Surface(
+                            shape = RoundedCornerShape(20.dp),
+                            color = if (isAdmin) EmeraldPrimary.copy(alpha = 0.15f) else AmberSecondary.copy(alpha = 0.18f),
+                            border = BorderStroke(
+                                1.dp,
+                                if (isAdmin) EmeraldPrimary.copy(alpha = 0.5f) else AmberSecondary.copy(alpha = 0.5f)
+                            )
+                        ) {
+                            Text(
+                                text = if (isAdmin) {
+                                    if (isBengali) "সক্রিয় অ্যাডমিন" else "Active Admin"
+                                } else {
+                                    if (isBengali) "সদস্য ভিউ" else "Read-Only"
+                                },
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = if (isAdmin) EmeraldPrimary else AmberSecondary,
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
                             )
                         }
                     }
 
                     Spacer(modifier = Modifier.height(12.dp))
 
-                    Text(
-                        text = if (language == Language.ENGLISH) "Current Manager Gmail:" else "বর্তমান ম্যানেজারের জিমেইল:",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Text(
-                        text = mess?.managerEmail ?: "Not set",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = EmeraldPrimary
-                    )
-
-                    Spacer(modifier = Modifier.height(14.dp))
-
-                    if (isAdmin) {
-                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Button(
-                                onClick = { showChangePasswordDialog = true },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(48.dp)
-                                    .testTag("change_admin_password_btn"),
-                                shape = RoundedCornerShape(10.dp),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = Color(0xFFD97706),
-                                    contentColor = Color.White
-                                ),
-                                border = BorderStroke(1.dp, Color(0xFFFBBF24))
-                            ) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(Icons.Default.Key, contentDescription = null, modifier = Modifier.size(18.dp))
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Text(
-                                        text = if (language == Language.ENGLISH) "🔑 Change / Update Admin Password" else "🔑 মেস অ্যাডমিন পাসওয়ার্ড পরিবর্তন / আপডেট",
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                }
-                            }
-
-                            Button(
-                                onClick = { showTransferDialog = true },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(48.dp)
-                                    .testTag("transfer_admin_btn"),
-                                shape = RoundedCornerShape(10.dp),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = Color(0xFF059669),
-                                    contentColor = Color.White
-                                ),
-                                border = BorderStroke(1.dp, Color(0xFF34D399))
-                            ) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(Icons.Default.SwapHoriz, contentDescription = null, modifier = Modifier.size(18.dp))
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Text(
-                                        text = if (language == Language.ENGLISH) "Monthly Manager Handover (Gmail Change)" else "মাসিক ম্যানেজার পরিবর্তন ও জিমেইল হস্তান্তর",
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                }
-                            }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        AdminStatPill(
+                            label = if (isBengali) "মিল পদ্ধতি" else "Mode",
+                            value = if (isFixedDaily) {
+                                if (isBengali) "প্যাকেজ" else "Package"
+                            } else {
+                                if (isBengali) "বাজার রেট" else "Bazaar"
+                            },
+                            tint = if (isFixedDaily) Color(0xFF2563EB) else EmeraldPrimary,
+                            modifier = Modifier.weight(1f)
+                        )
+                        AdminStatPill(
+                            label = if (isBengali) "সদস্য" else "Members",
+                            value = "${members.size}",
+                            tint = Color(0xFF0284C7),
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (isAdmin) {
+                            AdminStatPill(
+                                label = if (isBengali) "বাকি ধার" else "Loan Due",
+                                value = "৳${formatCurrencyRate(totalLoanDue)}",
+                                tint = Color(0xFF7C3AED),
+                                modifier = Modifier.weight(1f)
+                            )
                         }
-                    } else {
-                        Text(
-                            text = if (language == Language.ENGLISH)
-                                "Logged in as border/member. Only the active manager can transfer roles or modify settings."
-                            else
-                                "আপনি সদস্য হিসেবে লগইন আছেন। শুধুমাত্র সক্রিয় ম্যানেজার দায়িত্ব হস্তান্তর করতে পারবেন।",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
+                        AdminStatPill(
+                            label = if (isBengali) "হিস্ট্রি" else "Logs",
+                            value = "${auditLogs.size}",
+                            tint = AmberSecondary,
+                            modifier = Modifier.weight(1f)
                         )
                     }
                 }
             }
         }
 
-        // Strictly Admin-Only: Calculation Mode Switcher + Conditional Manual Meal Rate Setup + Private Money Lending
+        // 2. Clean 4-Tab Segmented Navigation Strip (Eliminates vertical clutter)
         if (isAdmin) {
             item {
-                val isDark = isSystemInDarkTheme()
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    AdminWorkspaceTab.entries.forEach { tab ->
+                        val isSelected = selectedTab == tab
+                        val activeBg = when (tab) {
+                            AdminWorkspaceTab.RATES -> Color(0xFF2563EB)
+                            AdminWorkspaceTab.LOANS -> Color(0xFF7C3AED)
+                            AdminWorkspaceTab.MANAGE -> Color(0xFFDC2626)
+                            AdminWorkspaceTab.HISTORY -> EmeraldPrimary
+                        }
+                        Surface(
+                            onClick = { selectedTab = tab },
+                            shape = RoundedCornerShape(12.dp),
+                            color = if (isSelected) activeBg else MaterialTheme.colorScheme.surface,
+                            border = BorderStroke(
+                                width = if (isSelected) 1.5.dp else 1.dp,
+                                color = if (isSelected) activeBg else MaterialTheme.colorScheme.outlineVariant
+                            ),
+                            shadowElevation = if (isSelected) 3.dp else 0.dp,
+                            modifier = Modifier
+                                .height(42.dp)
+                                .testTag(tab.tag)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center,
+                                modifier = Modifier.padding(horizontal = 12.dp)
+                            ) {
+                                Icon(
+                                    imageVector = tab.icon,
+                                    contentDescription = null,
+                                    tint = if (isSelected) Color.White else activeBg,
+                                    modifier = Modifier.size(17.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = if (isBengali) tab.bnLabel else tab.enLabel,
+                                    fontSize = 12.sp,
+                                    fontWeight = if (isSelected) FontWeight.ExtraBold else FontWeight.SemiBold,
+                                    color = if (isSelected) Color.White else MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // TAB 1: RATES & CALCULATION MODE
+        if (isAdmin && selectedTab == AdminWorkspaceTab.RATES) {
+            item {
                 val fullRateStr = formatCurrencyRate(mess?.fullMealRate ?: 0.0)
                 val halfRateStr = formatCurrencyRate(mess?.partialMealRate ?: 0.0)
                 val activeBlue = Color(0xFF2563EB)
@@ -334,7 +412,7 @@ fun AdminAuditScreen(
                                 Spacer(modifier = Modifier.width(10.dp))
                                 Column {
                                     Text(
-                                        text = if (language == Language.BENGALI)
+                                        text = if (isBengali)
                                             "টাকার হিসাব পদ্ধতি (মিল রেট)"
                                         else
                                             "Calculation Mode (Meal Rate)",
@@ -344,12 +422,12 @@ fun AdminAuditScreen(
                                     )
                                     Text(
                                         text = if (isFixedDaily) {
-                                            if (language == Language.BENGALI)
+                                            if (isBengali)
                                                 "১. ফিক্সড দৈনিক প্যাকেজ (${fullRateStr}৳/${halfRateStr}৳)"
                                             else
                                                 "1. Fixed Daily Package (${fullRateStr}৳/${halfRateStr}৳)"
                                         } else {
-                                            if (language == Language.BENGALI)
+                                            if (isBengali)
                                                 "২. বাজারের হিসাব অনুযায়ী মিল রেট"
                                             else
                                                 "2. Bazaar Dynamic Meal Rate"
@@ -415,10 +493,7 @@ fun AdminAuditScreen(
                                         Spacer(modifier = Modifier.width(4.dp))
                                     }
                                     Text(
-                                        text = if (language == Language.BENGALI)
-                                            "ফিক্সড দৈনিক প্যাকেজ"
-                                        else
-                                            "Fixed Package",
+                                        text = if (isBengali) "ফিক্সড দৈনিক প্যাকেজ" else "Fixed Package",
                                         fontSize = 11.5.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = when {
@@ -457,10 +532,7 @@ fun AdminAuditScreen(
                                         Spacer(modifier = Modifier.width(4.dp))
                                     }
                                     Text(
-                                        text = if (language == Language.BENGALI)
-                                            "বাজারের হিসাব অনুযায়ী"
-                                        else
-                                            "Bazaar Rate",
+                                        text = if (isBengali) "বাজারের হিসাব অনুযায়ী" else "Bazaar Rate",
                                         fontSize = 11.5.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = when {
@@ -486,7 +558,10 @@ fun AdminAuditScreen(
                     )
                 }
             }
+        }
 
+        // TAB 2: PRIVATE LOANS (ADMIN ONLY)
+        if (isAdmin && selectedTab == AdminWorkspaceTab.LOANS) {
             item {
                 AdminPrivateLoansCard(
                     loans = loans,
@@ -497,8 +572,79 @@ fun AdminAuditScreen(
                     onDeleteLoan = onDeleteLoan
                 )
             }
+        }
 
-            // Strictly Admin-Only Member Removal Section (moved out of Daily Meals tab)
+        // TAB 3: GOVERNANCE, MEMBER REMOVAL, DANGER ZONE & HANDOVER HISTORY
+        if (isAdmin && selectedTab == AdminWorkspaceTab.MANAGE) {
+            item {
+                Card(
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    border = BorderStroke(1.2.dp, MaterialTheme.colorScheme.outlineVariant)
+                ) {
+                    Column(modifier = Modifier.padding(16.dp)) {
+                        Text(
+                            text = if (isBengali) "অ্যাডমিন নিরাপত্তা ও দায়িত্ব হস্তান্তর" else "Admin Security & Handover",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = "${if (isBengali) "নিবন্ধিত জিমেইল:" else "Registered Gmail:"} ${mess?.managerEmail ?: "Not set"}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = EmeraldPrimary,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Spacer(modifier = Modifier.height(12.dp))
+
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Button(
+                                onClick = { showChangePasswordDialog = true },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                                    .testTag("change_admin_password_btn"),
+                                shape = RoundedCornerShape(10.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = Color(0xFFD97706),
+                                    contentColor = Color.White
+                                ),
+                                border = BorderStroke(1.dp, Color(0xFFFBBF24))
+                            ) {
+                                Icon(Icons.Default.Key, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = if (isBengali) "🔑 মেস অ্যাডমিন পাসওয়ার্ড পরিবর্তন" else "🔑 Change Admin Password",
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+
+                            Button(
+                                onClick = { showTransferDialog = true },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                                    .testTag("transfer_admin_btn"),
+                                shape = RoundedCornerShape(10.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = Color(0xFF059669),
+                                    contentColor = Color.White
+                                ),
+                                border = BorderStroke(1.dp, Color(0xFF34D399))
+                            ) {
+                                Icon(Icons.Default.SwapHoriz, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = if (isBengali) "মাসিক ম্যানেজার পরিবর্তন ও জিমেইল হস্তান্তর" else "Monthly Manager Handover",
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Member Removal Card with bounded scroll + visible scrollbar
             item {
                 val dangerCrimson = Color(0xFFDC2626)
                 Card(
@@ -536,18 +682,15 @@ fun AdminAuditScreen(
                                 Spacer(modifier = Modifier.width(10.dp))
                                 Column {
                                     Text(
-                                        text = if (language == Language.BENGALI)
-                                            "সদস্য ডিলিট ও তালিকা (শুধু অ্যাডমিন)"
-                                        else
-                                            "Member Removal & List (Admin Only)",
+                                        text = if (isBengali) "সদস্য ডিলিট ও তালিকা" else "Member Removal & List",
                                         style = MaterialTheme.typography.titleMedium,
                                         fontWeight = FontWeight.Bold
                                     )
                                     Text(
-                                        text = if (language == Language.BENGALI)
-                                            "মোট ${members.size} জন সদস্য • এখান থেকে সদস্য মুছে ফেলা যাবে"
+                                        text = if (isBengali)
+                                            "মোট ${members.size} জন সদস্য • স্ক্রল করে ডিলিট করুন"
                                         else
-                                            "${members.size} total members • Remove members safely here",
+                                            "${members.size} members • Scroll to manage",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -578,9 +721,9 @@ fun AdminAuditScreen(
                                 Spacer(modifier = Modifier.width(4.dp))
                                 Text(
                                     text = if (showMemberDeleteList) {
-                                        if (language == Language.BENGALI) "লুকান" else "Hide"
+                                        if (isBengali) "লুকান" else "Hide"
                                     } else {
-                                        if (language == Language.BENGALI) "দেখুন (${members.size})" else "Show (${members.size})"
+                                        if (isBengali) "দেখুন (${members.size})" else "Show (${members.size})"
                                     },
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Bold
@@ -595,13 +738,13 @@ fun AdminAuditScreen(
                                     .padding(top = 12.dp),
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                if (members.size > 4) {
+                                if (members.size > 3) {
                                     OutlinedTextField(
                                         value = memberSearchQuery,
                                         onValueChange = { memberSearchQuery = it },
                                         placeholder = {
                                             Text(
-                                                if (language == Language.BENGALI)
+                                                if (isBengali)
                                                     "নাম, রুম বা ফোন দিয়ে খুঁজুন..."
                                                 else
                                                     "Search by name, room or phone..."
@@ -617,96 +760,104 @@ fun AdminAuditScreen(
 
                                 if (filteredMembersForDelete.isEmpty()) {
                                     Text(
-                                        text = if (language == Language.BENGALI)
-                                            "কোনো সদস্য পাওয়া যায়নি।"
-                                        else
-                                            "No members found.",
+                                        text = if (isBengali) "কোনো সদস্য পাওয়া যায়নি।" else "No members found.",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         modifier = Modifier.padding(vertical = 8.dp)
                                     )
                                 } else {
-                                    filteredMembersForDelete.forEach { member ->
-                                        Surface(
-                                            shape = RoundedCornerShape(12.dp),
-                                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-                                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                                            modifier = Modifier.fillMaxWidth()
-                                        ) {
-                                            Row(
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.SpaceBetween
+                                    val membersScroll = rememberScrollState()
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .heightIn(max = 300.dp)
+                                            .drawVerticalScrollbar(membersScroll)
+                                            .verticalScroll(membersScroll)
+                                            .padding(end = 10.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        filteredMembersForDelete.forEach { member ->
+                                            Surface(
+                                                shape = RoundedCornerShape(12.dp),
+                                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                                modifier = Modifier.fillMaxWidth()
                                             ) {
                                                 Row(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .padding(horizontal = 12.dp, vertical = 10.dp),
                                                     verticalAlignment = Alignment.CenterVertically,
-                                                    modifier = Modifier.weight(1f)
+                                                    horizontalArrangement = Arrangement.SpaceBetween
                                                 ) {
-                                                    Box(
-                                                        modifier = Modifier
-                                                            .size(34.dp)
-                                                            .clip(CircleShape)
-                                                            .background(EmeraldPrimary.copy(alpha = 0.16f)),
-                                                        contentAlignment = Alignment.Center
+                                                    Row(
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        modifier = Modifier.weight(1f)
                                                     ) {
-                                                        Icon(
-                                                            imageVector = Icons.Default.Person,
-                                                            contentDescription = null,
-                                                            tint = EmeraldPrimary,
-                                                            modifier = Modifier.size(18.dp)
-                                                        )
-                                                    }
-                                                    Spacer(modifier = Modifier.width(10.dp))
-                                                    Column {
-                                                        Text(
-                                                            text = member.name,
-                                                            style = MaterialTheme.typography.titleSmall,
-                                                            fontWeight = FontWeight.Bold
-                                                        )
-                                                        val subtitle = buildList {
-                                                            if (member.roomNumber.isNotBlank()) {
-                                                                add(if (language == Language.BENGALI) "রুম: ${member.roomNumber}" else "Room: ${member.roomNumber}")
-                                                            }
-                                                            if (member.phone.isNotBlank()) {
-                                                                add(member.phone)
-                                                            }
-                                                        }.joinToString(" • ")
-                                                        if (subtitle.isNotBlank()) {
-                                                            Text(
-                                                                text = subtitle,
-                                                                style = MaterialTheme.typography.labelSmall,
-                                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                        Box(
+                                                            modifier = Modifier
+                                                                .size(34.dp)
+                                                                .clip(CircleShape)
+                                                                .background(EmeraldPrimary.copy(alpha = 0.16f)),
+                                                            contentAlignment = Alignment.Center
+                                                        ) {
+                                                            Icon(
+                                                                imageVector = Icons.Default.Person,
+                                                                contentDescription = null,
+                                                                tint = EmeraldPrimary,
+                                                                modifier = Modifier.size(18.dp)
                                                             )
                                                         }
+                                                        Spacer(modifier = Modifier.width(10.dp))
+                                                        Column {
+                                                            Text(
+                                                                text = member.name,
+                                                                style = MaterialTheme.typography.titleSmall,
+                                                                fontWeight = FontWeight.Bold
+                                                            )
+                                                            val subtitle = buildList {
+                                                                if (member.roomNumber.isNotBlank()) {
+                                                                    add(if (isBengali) "রুম: ${member.roomNumber}" else "Room: ${member.roomNumber}")
+                                                                }
+                                                                if (member.phone.isNotBlank()) {
+                                                                    add(member.phone)
+                                                                }
+                                                            }.joinToString(" • ")
+                                                            if (subtitle.isNotBlank()) {
+                                                                Text(
+                                                                    text = subtitle,
+                                                                    style = MaterialTheme.typography.labelSmall,
+                                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                                )
+                                                            }
+                                                        }
                                                     }
-                                                }
 
-                                                Button(
-                                                    onClick = { memberToDelete = member },
-                                                    shape = RoundedCornerShape(10.dp),
-                                                    colors = ButtonDefaults.buttonColors(
-                                                        containerColor = dangerCrimson,
-                                                        contentColor = Color.White
-                                                    ),
-                                                    border = BorderStroke(1.dp, Color(0xFFFCA5A5)),
-                                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                                                    modifier = Modifier
-                                                        .height(40.dp)
-                                                        .testTag("admin_delete_member_btn_${member.id}")
-                                                ) {
-                                                    Icon(
-                                                        imageVector = Icons.Default.Delete,
-                                                        contentDescription = if (language == Language.BENGALI) "${member.name} ডিলিট" else "Delete ${member.name}",
-                                                        modifier = Modifier.size(16.dp)
-                                                    )
-                                                    Spacer(modifier = Modifier.width(4.dp))
-                                                    Text(
-                                                        text = if (language == Language.BENGALI) "ডিলিট" else "Delete",
-                                                        fontSize = 12.sp,
-                                                        fontWeight = FontWeight.Bold
-                                                    )
+                                                    Button(
+                                                        onClick = { memberToDelete = member },
+                                                        shape = RoundedCornerShape(10.dp),
+                                                        colors = ButtonDefaults.buttonColors(
+                                                            containerColor = dangerCrimson,
+                                                            contentColor = Color.White
+                                                        ),
+                                                        border = BorderStroke(1.dp, Color(0xFFFCA5A5)),
+                                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                                        modifier = Modifier
+                                                            .height(40.dp)
+                                                            .testTag("admin_delete_member_btn_${member.id}")
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = Icons.Default.Delete,
+                                                            contentDescription = if (isBengali) "${member.name} ডিলিট" else "Delete ${member.name}",
+                                                            modifier = Modifier.size(16.dp)
+                                                        )
+                                                        Spacer(modifier = Modifier.width(4.dp))
+                                                        Text(
+                                                            text = if (isBengali) "ডিলিট" else "Delete",
+                                                            fontSize = 12.sp,
+                                                            fontWeight = FontWeight.Bold
+                                                        )
+                                                    }
                                                 }
                                             }
                                         }
@@ -718,7 +869,7 @@ fun AdminAuditScreen(
                 }
             }
 
-            // Strictly Admin-Only Danger Zone: Full Cloud Auto-Backup, Reset & Restore
+            // Danger Zone: Reset & Cloud Backups
             item {
                 AdminDangerZoneSection(
                     backups = backups,
@@ -728,262 +879,348 @@ fun AdminAuditScreen(
                     onCreateBackup = onCreateBackup
                 )
             }
-        }
 
-        // Section Title: Admin Handover History (মাসিক ম্যানেজার পরিবর্তনের ইতিহাস)
-        if (adminHistory.isNotEmpty()) {
-            item {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.SwapHoriz,
-                        contentDescription = null,
-                        tint = AmberSecondary,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = if (language == Language.ENGLISH) "Monthly Admin Handover History" else "মাসিক ম্যানেজার পরিবর্তনের ইতিহাস",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-            }
-
-            items(adminHistory) { record ->
-                val handoverDate = record.transferredAt?.toDate()?.let {
-                    SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.US).format(it)
-                } ?: "Recently"
-
-                Card(
-                    shape = RoundedCornerShape(12.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(modifier = Modifier.padding(14.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .background(EmeraldPrimary.copy(alpha = 0.15f))
-                                    .padding(horizontal = 8.dp, vertical = 3.dp)
-                            ) {
+            // Monthly Admin Handover History (Bounded Scroll with Scrollbar)
+            if (adminHistory.isNotEmpty()) {
+                item {
+                    Card(
+                        shape = RoundedCornerShape(16.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                    ) {
+                        Column(modifier = Modifier.padding(14.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    imageVector = Icons.Default.SwapHoriz,
+                                    contentDescription = null,
+                                    tint = AmberSecondary,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
                                 Text(
-                                    text = if (language == Language.ENGLISH) "Admin Transferred" else "ম্যানেজার হস্তান্তর",
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 11.sp,
-                                    color = EmeraldPrimary
+                                    text = if (isBengali)
+                                        "মাসিক ম্যানেজার পরিবর্তনের ইতিহাস (${adminHistory.size})"
+                                    else
+                                        "Manager Handover History (${adminHistory.size})",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold
                                 )
                             }
-                            Text(
-                                text = handoverDate,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
 
-                        Spacer(modifier = Modifier.height(8.dp))
+                            Spacer(modifier = Modifier.height(10.dp))
 
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                text = "${if (language == Language.ENGLISH) "From:" else "পূর্বের:"} ${record.previousAdminEmail.ifBlank { "Bootstrap" }}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                text = "${if (language == Language.ENGLISH) "To (Active):" else "নতুন ম্যানেজার:"} ${record.newAdminEmail}",
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = EmeraldPrimary
-                            )
-                        }
+                            val handoverScroll = rememberScrollState()
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(max = 260.dp)
+                                    .drawVerticalScrollbar(handoverScroll)
+                                    .verticalScroll(handoverScroll)
+                                    .padding(end = 10.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                adminHistory.forEach { record ->
+                                    val handoverDate = record.transferredAt?.toDate()?.let {
+                                        dateFormat.format(it)
+                                    } ?: "Recently"
 
-                        if (record.note.isNotBlank()) {
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = "${if (language == Language.ENGLISH) "Note:" else "বিবরণ:"} ${record.note}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f)
-                            )
-                        }
-
-                        if (record.handoverMonth.isNotBlank()) {
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = "${if (language == Language.ENGLISH) "Month:" else "মাস:"} ${record.handoverMonth}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
-                            )
+                                    Surface(
+                                        shape = RoundedCornerShape(12.dp),
+                                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Column(modifier = Modifier.padding(12.dp)) {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.SpaceBetween
+                                            ) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .clip(RoundedCornerShape(6.dp))
+                                                        .background(EmeraldPrimary.copy(alpha = 0.15f))
+                                                        .padding(horizontal = 8.dp, vertical = 3.dp)
+                                                ) {
+                                                    Text(
+                                                        text = if (isBengali) "ম্যানেজার হস্তান্তর" else "Admin Transferred",
+                                                        fontWeight = FontWeight.Bold,
+                                                        fontSize = 10.5.sp,
+                                                        color = EmeraldPrimary
+                                                    )
+                                                }
+                                                Text(
+                                                    text = handoverDate,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                            Spacer(modifier = Modifier.height(6.dp))
+                                            Text(
+                                                text = "${if (isBengali) "পূর্বের:" else "From:"} ${record.previousAdminEmail.ifBlank { "Bootstrap" }}",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                            Text(
+                                                text = "${if (isBengali) "নতুন ম্যানেজার:" else "To:"} ${record.newAdminEmail}",
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                fontWeight = FontWeight.Bold,
+                                                color = EmeraldPrimary
+                                            )
+                                            if (record.note.isNotBlank()) {
+                                                Text(
+                                                    text = "${if (isBengali) "বিবরণ:" else "Note:"} ${record.note}",
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f)
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
             }
         }
 
-        // Section Title: Immutable Admin Update History & Audit Trail
-        item {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.History,
-                        contentDescription = null,
-                        tint = EmeraldPrimary,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = if (language == Language.ENGLISH) "Admin Update History & Audit Logs" else "অ্যাডমিন আপডেট হিস্ট্রি ও অডিট ট্রেইল",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-
-                Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = Color(0xFF059669).copy(alpha = 0.12f),
-                    border = BorderStroke(1.dp, Color(0xFF10B981).copy(alpha = 0.5f)),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Shield,
-                            contentDescription = null,
-                            tint = Color(0xFF059669),
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = if (language == Language.BENGALI)
-                                "🔒 অপরিবর্তনীয় ইতিহাস: মিল, জমা টাকা, চাউলের স্টক, বাজার ও ইউটিলিটির সব আপডেট এখানে সেভ থাকে। অ্যাডমিন বা মেম্বার কেউ এই হিস্ট্রি ডিলিট বা এডিট করতে পারবেন না।"
-                            else
-                                "🔒 Immutable History: All Meal, Cash, Rice, Bazaar & Utility updates are permanently logged. Neither Admin nor Member can edit or delete.",
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                    }
-                }
-
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    AuditFilterCategory.entries.forEach { category ->
-                        val isSelected = selectedAuditCategory == category
-                        FilterChip(
-                            selected = isSelected,
-                            onClick = { selectedAuditCategory = category },
-                            label = {
-                                Text(
-                                    text = if (language == Language.BENGALI) category.bnLabel else category.enLabel,
-                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                    fontSize = 11.5.sp
-                                )
-                            },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = EmeraldPrimary,
-                                selectedLabelColor = Color.White
-                            ),
-                            modifier = Modifier.testTag("audit_filter_${category.name.lowercase()}")
-                        )
-                    }
-                }
-            }
-        }
-
-        if (filteredAuditLogs.isEmpty()) {
+        // TAB 4: IMMUTABLE UPDATE HISTORY & MEMBER NAME AUDIT LOGS (or fallback if non-admin)
+        if (!isAdmin || selectedTab == AdminWorkspaceTab.HISTORY) {
             item {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 32.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = if (language == Language.ENGLISH) "No audit actions logged in this category yet." else "এই ক্যাটাগরিতে এখনও কোনো আপডেট হিস্ট্রি নেই।",
-                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
-                    )
-                }
-            }
-        }
-
-        // List of immutable audit items
-        items(filteredAuditLogs) { log ->
-            val dateFormatted = log.timestamp?.toDate()?.let {
-                SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.US).format(it)
-            } ?: "Just now"
-
-            val badgeColor = when {
-                log.action.contains("RESET", ignoreCase = true) || log.action.contains("DELETE", ignoreCase = true) -> Color(0xFFDC2626)
-                log.action.contains("CASH", ignoreCase = true) || log.action.contains("RICE", ignoreCase = true) -> Color(0xFF059669)
-                log.action.contains("MEAL", ignoreCase = true) -> Color(0xFF2563EB)
-                log.action.contains("EXPENSE", ignoreCase = true) -> Color(0xFFD97706)
-                log.action.contains("UTILITY", ignoreCase = true) || log.action.contains("EGG", ignoreCase = true) -> Color(0xFF7C3AED)
-                else -> AmberSecondary
-            }
-
-            Card(
-                shape = RoundedCornerShape(12.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(modifier = Modifier.padding(12.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = Color(0xFF059669).copy(alpha = 0.12f),
+                        border = BorderStroke(1.dp, Color(0xFF10B981).copy(alpha = 0.5f)),
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(badgeColor.copy(alpha = 0.15f))
-                                .padding(horizontal = 8.dp, vertical = 3.dp)
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
+                            Icon(
+                                imageVector = Icons.Default.Shield,
+                                contentDescription = null,
+                                tint = Color(0xFF059669),
+                                modifier = Modifier.size(17.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = log.action,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 11.sp,
-                                color = badgeColor
+                                text = if (isBengali)
+                                    "🔒 অপরিবর্তনীয় ইতিহাস: প্রতিটি সদস্যের নাম, তারিখ ও সময়সহ সব আপডেট এখানে স্থায়ীভাবে সেভ থাকে। কেউ ডিলিট বা এডিট করতে পারবেন না।"
+                                else
+                                    "🔒 Immutable History: All updates are permanently logged with member name, date & time. Neither Admin nor Member can delete or modify.",
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface
                             )
                         }
-                        Text(
-                            text = dateFormatted,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
-                        )
                     }
 
-                    Spacer(modifier = Modifier.height(6.dp))
+                    // Quick Member Name Filter Chips
+                    if (members.isNotEmpty()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            FilterChip(
+                                selected = selectedAuditMemberName == null,
+                                onClick = { selectedAuditMemberName = null },
+                                label = {
+                                    Text(
+                                        text = if (isBengali) "সকল সদস্য" else "All Members",
+                                        fontSize = 11.5.sp,
+                                        fontWeight = if (selectedAuditMemberName == null) FontWeight.Bold else FontWeight.Medium
+                                    )
+                                },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = Color(0xFF2563EB),
+                                    selectedLabelColor = Color.White
+                                )
+                            )
+                            members.forEach { member ->
+                                val isSelected = selectedAuditMemberName == member.name
+                                FilterChip(
+                                    selected = isSelected,
+                                    onClick = {
+                                        selectedAuditMemberName = if (isSelected) null else member.name
+                                        if (!isSelected) auditSearchQuery = ""
+                                    },
+                                    leadingIcon = {
+                                        Icon(
+                                            imageVector = Icons.Default.Person,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                    },
+                                    label = {
+                                        Text(
+                                            text = member.name,
+                                            fontSize = 11.5.sp,
+                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                                        )
+                                    },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = Color(0xFF2563EB),
+                                        selectedLabelColor = Color.White,
+                                        selectedLeadingIconColor = Color.White
+                                    )
+                                )
+                            }
+                        }
+                    }
 
-                    Text(
-                        text = log.details,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurface
+                    // Search box by member name or keyword
+                    OutlinedTextField(
+                        value = auditSearchQuery,
+                        onValueChange = {
+                            auditSearchQuery = it
+                            selectedAuditMemberName = null
+                        },
+                        placeholder = {
+                            Text(
+                                text = if (isBengali) "সদস্যের নাম বা বিবরণ দিয়ে খুঁজুন..." else "Search by member name or details...",
+                                fontSize = 12.5.sp
+                            )
+                        },
+                        leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                        trailingIcon = {
+                            if (auditSearchQuery.isNotBlank() || selectedAuditMemberName != null) {
+                                IconButton(onClick = {
+                                    auditSearchQuery = ""
+                                    selectedAuditMemberName = null
+                                }) {
+                                    Icon(Icons.Default.Close, contentDescription = "Clear search", modifier = Modifier.size(18.dp))
+                                }
+                            }
+                        },
+                        singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("audit_member_search_input")
                     )
 
-                    Spacer(modifier = Modifier.height(4.dp))
+                    // Category filter chips
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        AuditCategoryFilter.entries.forEach { category ->
+                            val isSelected = selectedAuditCategory == category
+                            FilterChip(
+                                selected = isSelected,
+                                onClick = { selectedAuditCategory = category },
+                                label = {
+                                    Text(
+                                        text = if (isBengali) category.bnLabel else category.enLabel,
+                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                        fontSize = 11.5.sp
+                                    )
+                                },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = EmeraldPrimary,
+                                    selectedLabelColor = Color.White
+                                ),
+                                modifier = Modifier.testTag("audit_filter_${category.name.lowercase()}")
+                            )
+                        }
+                    }
+                }
+            }
 
-                    Text(
-                        text = "${if (language == Language.ENGLISH) "Executed by:" else "সম্পাদন করেছেন:"} ${log.performedBy}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
-                    )
+            if (filteredAuditLogs.isEmpty()) {
+                item {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 32.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = if (isBengali) "এই ফিল্টারে এখনও কোনো আপডেট হিস্ট্রি নেই।" else "No audit actions logged in this filter yet.",
+                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f)
+                        )
+                    }
+                }
+            } else {
+                items(filteredAuditLogs, key = { it.id.ifBlank { "${it.action}_${it.details}_${it.timestamp}" } }) { log ->
+                    val dateFormatted = log.timestamp?.toDate()?.let {
+                        dateFormat.format(it)
+                    } ?: if (isBengali) "এইমাত্র" else "Just now"
+
+                    val badgeColor = when {
+                        log.action.contains("RESET", ignoreCase = true) || log.action.contains("DELETE", ignoreCase = true) -> Color(0xFFDC2626)
+                        log.action.contains("CASH", ignoreCase = true) || log.action.contains("RICE", ignoreCase = true) -> Color(0xFF059669)
+                        log.action.contains("MEAL", ignoreCase = true) -> Color(0xFF2563EB)
+                        log.action.contains("EXPENSE", ignoreCase = true) -> Color(0xFFD97706)
+                        log.action.contains("UTILITY", ignoreCase = true) || log.action.contains("EGG", ignoreCase = true) -> Color(0xFF7C3AED)
+                        else -> AmberSecondary
+                    }
+
+                    Card(
+                        shape = RoundedCornerShape(12.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.padding(12.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .background(badgeColor.copy(alpha = 0.15f))
+                                        .padding(horizontal = 8.dp, vertical = 3.dp)
+                                ) {
+                                    Text(
+                                        text = AuditLogHelper.actionDisplayLabel(log.action, isBengali),
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 11.sp,
+                                        color = badgeColor
+                                    )
+                                }
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(
+                                        imageVector = Icons.Default.Schedule,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(13.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text(
+                                        text = dateFormatted,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Medium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+
+                            Spacer(modifier = Modifier.height(6.dp))
+
+                            Text(
+                                text = log.details,
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Medium,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+
+                            Spacer(modifier = Modifier.height(4.dp))
+
+                            Text(
+                                text = "${if (isBengali) "সম্পাদন করেছেন:" else "Executed by:"} ${log.performedBy}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -1006,7 +1243,7 @@ fun AdminAuditScreen(
             hasExistingPassword = (mess?.adminPassword ?: "").isNotBlank(),
             language = language,
             onDismiss = { showTransferDialog = false },
-            onConfirmTransfer = { currentPass, newEmail, newPass, note, onDone ->
+            onConfirmTransfer = { currentPass, newEmail, newPass, _, onDone ->
                 onTransferAdminWithPassword(currentPass, newEmail, newPass, onDone)
             }
         )
@@ -1026,16 +1263,13 @@ fun AdminAuditScreen(
             },
             title = {
                 Text(
-                    text = if (language == Language.BENGALI)
-                        "সদস্য ডিলিট নিশ্চিতকরণ"
-                    else
-                        "Confirm Member Deletion",
+                    text = if (isBengali) "সদস্য ডিলিট নিশ্চিতকরণ" else "Confirm Member Deletion",
                     fontWeight = FontWeight.Bold
                 )
             },
             text = {
                 Text(
-                    text = if (language == Language.BENGALI)
+                    text = if (isBengali)
                         "আপনি কি নিশ্চিতভাবে '${target.name}'-কে মেস তালিকা থেকে ডিলিট করতে চান? এই কাজটি ক্লাউডে অডিট লগে সংরক্ষিত হবে।"
                     else
                         "Are you sure you want to permanently remove '${target.name}' from the mess member list?",
@@ -1056,17 +1290,54 @@ fun AdminAuditScreen(
                     modifier = Modifier.testTag("admin_confirm_delete_member_btn")
                 ) {
                     Text(
-                        text = if (language == Language.BENGALI) "হ্যাঁ, ডিলিট করুন" else "Yes, Delete",
+                        text = if (isBengali) "হ্যাঁ, ডিলিট করুন" else "Yes, Delete",
                         fontWeight = FontWeight.Bold
                     )
                 }
             },
             dismissButton = {
                 TextButton(onClick = { memberToDelete = null }) {
-                    Text(if (language == Language.BENGALI) "বাতিল" else "Cancel")
+                    Text(if (isBengali) "বাতিল" else "Cancel")
                 }
             }
         )
+    }
+}
+
+@Composable
+private fun AdminStatPill(
+    label: String,
+    value: String,
+    tint: Color,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = tint.copy(alpha = 0.10f),
+        border = BorderStroke(1.dp, tint.copy(alpha = 0.28f)),
+        modifier = modifier
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text(
+                text = value,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.ExtraBold,
+                color = tint,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = label,
+                fontSize = 10.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
     }
 }
 

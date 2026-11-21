@@ -348,15 +348,15 @@ fun NavigationTabRow(
 ) {
     val tabs = if (language == Language.ENGLISH) {
         if (isAdmin) {
-            listOf("Overview", "Daily Meals", "Bazaar", "Joma Tk", "Egg Stock", "Rice Stock", "Utilities", "Reports & Share", "Admin Log")
+            listOf("Overview", "Daily Meals", "Bazaar", "Joma Tk", "Rice Stock", "Utilities", "Reports & Share", "Admin Log")
         } else {
-            listOf("Overview", "Daily Meals", "Bazaar", "Joma Tk", "Egg Stock", "Rice Stock", "Utilities")
+            listOf("Overview", "Daily Meals", "Bazaar", "Joma Tk", "Rice Stock", "Utilities")
         }
     } else {
         if (isAdmin) {
-            listOf("ওভারভিউ", "দৈনিক মিল", "বাজার খরচ", "জমা টাকা", "ডিমের হিসাব", "চাউলের স্টক", "ইউটিলিটি", "রিপোর্ট ও শেয়ার", "অ্যাডমিন লগ")
+            listOf("ওভারভিউ", "দৈনিক মিল", "বাজার খরচ", "জমা টাকা", "চাউলের স্টক", "ইউটিলিটি", "রিপোর্ট ও শেয়ার", "অ্যাডমিন লগ")
         } else {
-            listOf("ওভারভিউ", "দৈনিক মিল", "বাজার খরচ", "জমা টাকা", "ডিমের হিসাব", "চাউলের স্টক", "ইউটিলিটি")
+            listOf("ওভারভিউ", "দৈনিক মিল", "বাজার খরচ", "জমা টাকা", "চাউলের স্টক", "ইউটিলিটি")
         }
     }
 

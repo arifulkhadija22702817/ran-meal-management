@@ -65,7 +65,6 @@ import com.example.ui.screens.AdminAuditScreen
 import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.BazaarScreen
 import com.example.ui.screens.DashboardScreen
-import com.example.ui.screens.EggStockScreen
 import com.example.ui.screens.JomaTkScreen
 import com.example.ui.screens.MealSheetScreen
 import com.example.ui.screens.ReportsScreen
@@ -217,8 +216,6 @@ fun MainAppContent(
     val dailyMeals by viewModel.dailyMealsState.collectAsState()
     val expenses by viewModel.expensesState.collectAsState()
     val utilities by viewModel.utilitiesState.collectAsState()
-    val eggRecords by viewModel.eggRecordsState.collectAsState()
-    val eggSummary by viewModel.eggSummaryState.collectAsState()
     val auditLogs by viewModel.auditLogsState.collectAsState()
     val adminHistory by viewModel.adminHistoryState.collectAsState()
     val loans by viewModel.loansState.collectAsState()
@@ -236,7 +233,7 @@ fun MainAppContent(
     val available45Dates = remember(selectedDate) { viewModel.getAvailable45Dates() }
 
     LaunchedEffect(isAdmin) {
-        if (!isAdmin && selectedTabIndex >= 7) {
+        if (!isAdmin && selectedTabIndex >= 6) {
             selectedTabIndex = 0
         }
     }
@@ -499,21 +496,20 @@ fun MainAppContent(
                 when (selectedTabIndex) {
                     0 -> DashboardScreen(
                         summary = summary,
-                        eggSummary = eggSummary,
                         members = members,
                         dailyMeals = dailyMeals,
                         expenses = expenses,
                         utilities = utilities,
+                        auditLogs = auditLogs,
                         currentUserDisplayName = currentAuthUser?.displayName,
                         currentMonth = currentMonth,
                         messName = mess?.name ?: "Meal Management",
                         language = language,
                         isAdmin = isAdmin,
                         onNavigateToMealSheet = { selectedTabIndex = 1 },
-                        onNavigateToReports = { if (isAdmin) selectedTabIndex = 7 },
-                        onNavigateToEggStock = { selectedTabIndex = 4 },
+                        onNavigateToReports = { if (isAdmin) selectedTabIndex = 6 },
                         onNavigateToJomaTk = { selectedTabIndex = 3 },
-                        onNavigateToAdminPanel = { if (isAdmin) selectedTabIndex = 8 },
+                        onNavigateToAdminPanel = { if (isAdmin) selectedTabIndex = 7 },
                         onToggleCalculationMode = { viewModel.setCalculationMode(it) }
                     )
                     1 -> MealSheetScreen(
@@ -526,12 +522,11 @@ fun MainAppContent(
                         language = language,
                         messName = mess?.name ?: "Meal Management",
                         expenses = expenses,
-                        eggRecords = eggRecords,
-                        eggSummary = eggSummary,
                         calculationMode = summary.calculationMode,
                         fullMealRate = summary.fullMealRate,
                         partialMealRate = summary.partialMealRate,
                         summary = summary,
+                        auditLogs = auditLogs,
                         onUpdateMeal = { date, memId, type, count ->
                             viewModel.updateMeal(date, memId, type, count)
                         },
@@ -565,16 +560,7 @@ fun MainAppContent(
                         },
                         onUpdateMemberDeposit = { viewModel.saveMember(it) }
                     )
-                    4 -> EggStockScreen(
-                        eggRecords = eggRecords,
-                        eggSummary = eggSummary,
-                        currentMonth = currentMonth,
-                        isAdmin = isAdmin,
-                        language = language,
-                        onSaveEggRecord = { viewModel.saveEggRecord(it) },
-                        onDeleteEggRecord = { id, info -> viewModel.deleteEggRecord(id, info) }
-                    )
-                    5 -> RiceStockScreen(
+                    4 -> RiceStockScreen(
                         summary = summary,
                         isAdmin = isAdmin,
                         language = language,
@@ -584,7 +570,7 @@ fun MainAppContent(
                             viewModel.addRiceDeposit(member, pots, note)
                         }
                     )
-                    6 -> UtilitiesScreen(
+                    5 -> UtilitiesScreen(
                         utilities = utilities,
                         currentMonth = currentMonth,
                         activeMemberCount = members.count { it.active },
@@ -593,19 +579,18 @@ fun MainAppContent(
                         onSaveUtility = { viewModel.saveUtility(it) },
                         onDeleteUtility = { id, title -> viewModel.deleteUtility(id, title) }
                     )
-                    7 -> if (isAdmin) {
+                    6 -> if (isAdmin) {
                         ReportsScreen(
                             messName = mess?.name ?: "Meal Management",
                             currentMonth = currentMonth,
                             summary = summary,
                             utilities = utilities,
-                            eggSummary = eggSummary,
                             isAdmin = isAdmin,
                             language = language,
                             onUpdateMember = { viewModel.saveMember(it) }
                         )
                     }
-                    8 -> if (isAdmin) {
+                    7 -> if (isAdmin) {
                         AdminAuditScreen(
                             mess = mess,
                             auditLogs = auditLogs,

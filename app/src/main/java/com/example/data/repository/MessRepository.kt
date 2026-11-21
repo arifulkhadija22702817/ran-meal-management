@@ -881,9 +881,18 @@ class MessRepository(
 
         return try {
             docRef.set(payload, SetOptions.merge()).awaitOfflineSafe()
+            val cleanName = member.name.trim()
+            val roomNote = member.roomNumber.trim().takeIf { it.isNotBlank() }?.let { " • রুম: $it" } ?: ""
+            val phoneNote = member.phone.trim().takeIf { it.isNotBlank() }?.let { " • $it" } ?: ""
+            val actionLabel = if (member.id.isBlank()) "ADD_MEMBER" else "EDIT_MEMBER"
+            val statusMsg = if (member.id.isBlank()) {
+                "$cleanName — নতুন সদস্য যুক্ত করা হয়েছে$roomNote$phoneNote"
+            } else {
+                "$cleanName — সদস্যের তথ্য আপডেট করা হয়েছে$roomNote$phoneNote"
+            }
             logAudit(
-                action = if (member.id.isBlank()) "ADD_MEMBER" else "EDIT_MEMBER",
-                details = "Member: ${member.name}",
+                action = actionLabel,
+                details = statusMsg,
                 messId = messId
             )
             Result.success(Unit)
@@ -975,10 +984,11 @@ class MessRepository(
                 } else {
                     "ADD_RICE_DEPOSIT"
                 }
+                val noteSuffix = note.trim().takeIf { it.isNotBlank() }?.let { " • নোট: $it" } ?: ""
                 val details = if (depositType == com.example.data.model.DEPOSIT_TYPE_CASH) {
-                    "$memberName: +৳${String.format(Locale.US, "%.0f", amountToAdd)} (মোট: ৳${String.format(Locale.US, "%.0f", newTotal)})"
+                    "$memberName — টাকা জমা +৳${String.format(Locale.US, "%.0f", amountToAdd)} (মোট: ৳${String.format(Locale.US, "%.0f", newTotal)})$noteSuffix"
                 } else {
-                    "$memberName: +${String.format(Locale.US, "%.1f", amountToAdd)} পট চাউল (মোট: ${String.format(Locale.US, "%.1f", newTotal)} পট)"
+                    "$memberName — চাউল জমা +${String.format(Locale.US, "%.1f", amountToAdd)} পট (মোট: ${String.format(Locale.US, "%.1f", newTotal)} পট)$noteSuffix"
                 }
                 val auditPayload = hashMapOf<String, Any>(
                     "messId" to messId,
@@ -1002,7 +1012,7 @@ class MessRepository(
             try {
                 logAudit(
                     action = "DELETE_MEMBER",
-                    details = "Deleted member: $memberName ($memberId)",
+                    details = "$memberName — সদস্য তালিকা থেকে ডিলিট করা হয়েছে",
                     messId = messId
                 )
             } catch (e: Exception) {
@@ -1068,7 +1078,11 @@ class MessRepository(
         awaitClose { registration.remove() }
     }
 
-    suspend fun saveDailyMeal(meal: DailyMeal): Result<Unit> {
+    suspend fun saveDailyMeal(
+        meal: DailyMeal,
+        auditDetails: String? = null,
+        auditAction: String = "EDIT_MEAL"
+    ): Result<Unit> {
         val messId = meal.messId.ifBlank { DEFAULT_MESS_ID }
         val docId = meal.date
         val docRef = db.collection("messes").document(messId).collection("daily_meals").document(docId)
@@ -1105,9 +1119,10 @@ class MessRepository(
             }
 
             docRef.set(payload, SetOptions.merge()).awaitOfflineSafe()
+            val fallbackDetails = "তারিখ: ${meal.date} • সকাল=${meal.breakfastCount}, দুপুর=${meal.lunchCount}, রাত=${meal.dinnerCount}"
             logAudit(
-                action = "EDIT_MEAL",
-                details = "Date: ${meal.date}, B: ${meal.breakfastCount}, L: ${meal.lunchCount}, D: ${meal.dinnerCount}",
+                action = auditAction,
+                details = auditDetails?.takeIf { it.isNotBlank() } ?: fallbackDetails,
                 messId = messId
             )
             Result.success(Unit)
@@ -1133,7 +1148,7 @@ class MessRepository(
         awaitClose { registration.remove() }
     }
 
-    suspend fun saveExpense(expense: Expense): Result<Unit> {
+    suspend fun saveExpense(expense: Expense, payerName: String? = null): Result<Unit> {
         val messId = expense.messId.ifBlank { DEFAULT_MESS_ID }
         val colRef = db.collection("messes").document(messId).collection("expenses")
         val docRef = if (expense.id.isBlank()) colRef.document() else colRef.document(expense.id)
@@ -1153,9 +1168,10 @@ class MessRepository(
 
         return try {
             docRef.set(payload, SetOptions.merge()).awaitOfflineSafe()
+            val payerPart = payerName?.trim()?.takeIf { it.isNotBlank() }?.let { " • বাজারকারী: $it" } ?: ""
             logAudit(
                 action = if (expense.id.isBlank()) "ADD_EXPENSE" else "EDIT_EXPENSE",
-                details = "${expense.title} (${expense.date}): ৳${expense.amount}",
+                details = "${expense.title.trim()} (${expense.date}): ৳${expense.amount}$payerPart",
                 messId = messId
             )
             Result.success(Unit)
@@ -1170,7 +1186,7 @@ class MessRepository(
             db.collection("messes").document(messId).collection("expenses").document(expenseId).delete().awaitOfflineSafe()
             logAudit(
                 action = "DELETE_EXPENSE",
-                details = "Deleted expense: $title ($expenseId)",
+                details = "বাজার খরচ মুছে ফেলা হয়েছে: $title",
                 messId = messId
             )
             Result.success(Unit)
@@ -1232,7 +1248,7 @@ class MessRepository(
             db.collection("messes").document(messId).collection("utilities").document(utilityId).delete().awaitOfflineSafe()
             logAudit(
                 action = "DELETE_UTILITY",
-                details = "Deleted utility: $title ($utilityId)",
+                details = "ইউটিলিটি বিল মুছে ফেলা হয়েছে: $title",
                 messId = messId
             )
             Result.success(Unit)
@@ -1314,7 +1330,7 @@ class MessRepository(
             db.collection("messes").document(messId).collection("egg_records").document(recordId).delete().awaitOfflineSafe()
             logAudit(
                 action = "DELETE_EGG_RECORD",
-                details = "Deleted egg log: $info ($recordId)",
+                details = "ডিমের হিসাব মুছে ফেলা হয়েছে: $info",
                 messId = messId
             )
             Result.success(Unit)

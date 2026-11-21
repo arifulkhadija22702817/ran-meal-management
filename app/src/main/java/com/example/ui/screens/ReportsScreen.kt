@@ -55,7 +55,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.data.model.EggSummary
 import com.example.data.model.Member
 import com.example.data.model.MemberSummary
 import com.example.data.model.MessSummary
@@ -76,7 +75,6 @@ fun ReportsScreen(
     currentMonth: String,
     summary: MessSummary,
     utilities: List<Utility>,
-    eggSummary: EggSummary? = null,
     isAdmin: Boolean = false,
     language: Language,
     onUpdateMember: ((Member) -> Unit)? = null
@@ -240,8 +238,7 @@ fun ReportsScreen(
                                     month = currentMonth,
                                     messName = messName,
                                     summary = summary,
-                                    utilities = utilities,
-                                    eggSummary = eggSummary
+                                    utilities = utilities
                                 )
                             },
                             modifier = Modifier

@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -39,11 +40,13 @@ import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Restaurant
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.Shield
-import com.example.data.model.EggRecord
-import com.example.data.model.EggSummary
+import com.example.data.model.AuditLog
 import com.example.data.model.Expense
 import com.example.data.model.MessSummary
+import com.example.ui.components.MemberUpdateHistoryCard
+import com.example.ui.components.drawLazyListScrollbar
 import com.example.util.AntiCorruptionPolicy
+import com.example.util.AuditCategoryFilter
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -107,12 +110,11 @@ fun MealSheetScreen(
     language: Language,
     messName: String = "Meal Management",
     expenses: List<Expense> = emptyList(),
-    eggRecords: List<EggRecord> = emptyList(),
-    eggSummary: EggSummary? = null,
     calculationMode: String = com.example.data.model.CALCULATION_MODE_FIXED_DAILY,
     fullMealRate: Double = 0.0,
     partialMealRate: Double = 0.0,
     summary: MessSummary? = null,
+    auditLogs: List<AuditLog> = emptyList(),
     onUpdateMeal: (date: String, memberId: String, mealType: String, count: Double) -> Unit,
     onToggleFullDayMeal: (date: String, memberId: String, turnOn: Boolean) -> Unit,
     onSaveMember: (Member) -> Unit,
@@ -1021,6 +1023,22 @@ fun MealSheetScreen(
                     }
                 }
             }
+
+            // Meal-specific Update History (Whose meal was changed, when & what changed)
+            item {
+                Spacer(modifier = Modifier.height(4.dp))
+                MemberUpdateHistoryCard(
+                    auditLogs = auditLogs,
+                    members = members,
+                    language = language,
+                    initialCategory = AuditCategoryFilter.MEALS,
+                    showCategoryChips = false,
+                    initialExpanded = false,
+                    titleBn = "মিল আপডেট হিস্ট্রি (কার মিল কখন)",
+                    titleEn = "Meal Update History (Who & When)",
+                    testTagPrefix = "meal_update_history"
+                )
+            }
         }
     }
 
@@ -1122,7 +1140,14 @@ fun MealSheetScreen(
                 }
             },
             text = {
-                LazyColumn(modifier = Modifier.height(300.dp)) {
+                val datesListState = rememberLazyListState()
+                LazyColumn(
+                    state = datesListState,
+                    modifier = Modifier
+                        .height(300.dp)
+                        .drawLazyListScrollbar(datesListState)
+                        .padding(end = 10.dp)
+                ) {
                     items(validDates) { dateStr ->
                         val isCurrent = (dateStr == selectedDate)
                         Row(

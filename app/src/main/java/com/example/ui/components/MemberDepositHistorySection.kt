@@ -11,10 +11,13 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
@@ -148,119 +151,132 @@ fun MemberDepositHistorySection(
                     )
                 } else {
                     Spacer(modifier = Modifier.height(8.dp))
-                    visibleRecords.forEachIndexed { index, rec ->
-                        val isLocked = AntiCorruptionPolicy.isDepositRecordLocked(rec)
-                        val timeText = rec.createdAt?.toDate()?.let { dateFormat.format(it) } ?: rec.date
-                        val remainingMs = AntiCorruptionPolicy.getRemainingTimeMs(rec.createdAt)
-                        val remHours = remainingMs / (1000 * 60 * 60)
-                        val remMins = (remainingMs / (1000 * 60)) % 60
+                    val recordsScrollState = rememberScrollState()
+                    val listContainerModifier = if (expanded && memberRecords.size > 2) {
+                        Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 260.dp)
+                            .drawVerticalScrollbar(recordsScrollState)
+                            .verticalScroll(recordsScrollState)
+                            .padding(end = 10.dp)
+                    } else {
+                        Modifier.fillMaxWidth()
+                    }
+                    Column(modifier = listContainerModifier) {
+                        visibleRecords.forEachIndexed { index, rec ->
+                            val isLocked = AntiCorruptionPolicy.isDepositRecordLocked(rec)
+                            val timeText = rec.createdAt?.toDate()?.let { dateFormat.format(it) } ?: rec.date
+                            val remainingMs = AntiCorruptionPolicy.getRemainingTimeMs(rec.createdAt)
+                            val remHours = remainingMs / (1000 * 60 * 60)
+                            val remMins = (remainingMs / (1000 * 60)) % 60
 
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 4.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 4.dp)
                             ) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(6.dp))
+                                                .background(
+                                                    if (isCash) Color(0xFF059669).copy(alpha = 0.16f)
+                                                    else Color(0xFF0284C7).copy(alpha = 0.16f)
+                                                )
+                                                .padding(horizontal = 7.dp, vertical = 2.dp)
+                                        ) {
+                                            Text(
+                                                text = if (isCash) {
+                                                    "+৳${String.format(Locale.US, "%.0f", rec.amount)}"
+                                                } else {
+                                                    "+${String.format(Locale.US, "%.1f", rec.amount)} ${if (language == Language.BENGALI) "পট" else "pots"}"
+                                                },
+                                                fontWeight = FontWeight.ExtraBold,
+                                                fontSize = 11.5.sp,
+                                                color = if (isCash) {
+                                                    if (isDark) Color(0xFF6EE7B7) else Color(0xFF047857)
+                                                } else {
+                                                    if (isDark) Color(0xFF7DD3FC) else Color(0xFF0369A1)
+                                                }
+                                            )
+                                        }
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(
+                                            text = if (isCash) {
+                                                if (language == Language.BENGALI) "মোট: ৳${String.format(Locale.US, "%.0f", rec.newTotal)}"
+                                                else "Total: ৳${String.format(Locale.US, "%.0f", rec.newTotal)}"
+                                            } else {
+                                                if (language == Language.BENGALI) "মোট: ${String.format(Locale.US, "%.1f", rec.newTotal)} পট"
+                                                else "Total: ${String.format(Locale.US, "%.1f", rec.newTotal)} pots"
+                                            },
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                    }
+
+                                    // 24-hour lock pill
                                     Box(
                                         modifier = Modifier
                                             .clip(RoundedCornerShape(6.dp))
                                             .background(
-                                                if (isCash) Color(0xFF059669).copy(alpha = 0.16f)
-                                                else Color(0xFF0284C7).copy(alpha = 0.16f)
+                                                if (isLocked) Color(0xFFDC2626).copy(alpha = 0.14f)
+                                                else Color(0xFFD97706).copy(alpha = 0.14f)
                                             )
-                                            .padding(horizontal = 7.dp, vertical = 2.dp)
+                                            .padding(horizontal = 6.dp, vertical = 2.dp)
                                     ) {
-                                        Text(
-                                            text = if (isCash) {
-                                                "+৳${String.format(Locale.US, "%.0f", rec.amount)}"
-                                            } else {
-                                                "+${String.format(Locale.US, "%.1f", rec.amount)} ${if (language == Language.BENGALI) "পট" else "pots"}"
-                                            },
-                                            fontWeight = FontWeight.ExtraBold,
-                                            fontSize = 11.5.sp,
-                                            color = if (isCash) {
-                                                if (isDark) Color(0xFF6EE7B7) else Color(0xFF047857)
-                                            } else {
-                                                if (isDark) Color(0xFF7DD3FC) else Color(0xFF0369A1)
-                                            }
-                                        )
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Icon(
+                                                imageVector = if (isLocked) Icons.Default.Lock else Icons.Default.Schedule,
+                                                contentDescription = null,
+                                                tint = if (isLocked) Color(0xFFDC2626) else Color(0xFFD97706),
+                                                modifier = Modifier.size(10.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(3.dp))
+                                            Text(
+                                                text = if (isLocked) {
+                                                    if (language == Language.BENGALI) "২৪ঘ লক" else "24h Locked"
+                                                } else {
+                                                    if (language == Language.BENGALI) "${remHours}ঘ ${remMins}মি" else "${remHours}h ${remMins}m"
+                                                },
+                                                fontSize = 9.5.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = if (isLocked) {
+                                                    if (isDark) Color(0xFFFCA5A5) else Color(0xFFB91C1C)
+                                                } else {
+                                                    if (isDark) Color(0xFFFCD34D) else Color(0xFFB45309)
+                                                }
+                                            )
+                                        }
                                     }
-                                    Spacer(modifier = Modifier.width(6.dp))
+                                }
+
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text(
+                                    text = "$timeText • ${if (language == Language.BENGALI) "যোগ করেছেন:" else "By:"} ${rec.performedBy}",
+                                    fontSize = 10.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                if (rec.note.isNotBlank()) {
                                     Text(
-                                        text = if (isCash) {
-                                            if (language == Language.BENGALI) "মোট: ৳${String.format(Locale.US, "%.0f", rec.newTotal)}"
-                                            else "Total: ৳${String.format(Locale.US, "%.0f", rec.newTotal)}"
-                                        } else {
-                                            if (language == Language.BENGALI) "মোট: ${String.format(Locale.US, "%.1f", rec.newTotal)} পট"
-                                            else "Total: ${String.format(Locale.US, "%.1f", rec.newTotal)} pots"
-                                        },
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = MaterialTheme.colorScheme.onSurface
+                                        text = "${if (language == Language.BENGALI) "নোট:" else "Note:"} ${rec.note}",
+                                        fontSize = 10.5.sp,
+                                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f)
                                     )
                                 }
-
-                                // 24-hour lock pill
-                                Box(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(6.dp))
-                                        .background(
-                                            if (isLocked) Color(0xFFDC2626).copy(alpha = 0.14f)
-                                            else Color(0xFFD97706).copy(alpha = 0.14f)
-                                        )
-                                        .padding(horizontal = 6.dp, vertical = 2.dp)
-                                ) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Icon(
-                                            imageVector = if (isLocked) Icons.Default.Lock else Icons.Default.Schedule,
-                                            contentDescription = null,
-                                            tint = if (isLocked) Color(0xFFDC2626) else Color(0xFFD97706),
-                                            modifier = Modifier.size(10.dp)
-                                        )
-                                        Spacer(modifier = Modifier.width(3.dp))
-                                        Text(
-                                            text = if (isLocked) {
-                                                if (language == Language.BENGALI) "২৪ঘ লক" else "24h Locked"
-                                            } else {
-                                                if (language == Language.BENGALI) "${remHours}ঘ ${remMins}মি" else "${remHours}h ${remMins}m"
-                                            },
-                                            fontSize = 9.5.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = if (isLocked) {
-                                                if (isDark) Color(0xFFFCA5A5) else Color(0xFFB91C1C)
-                                            } else {
-                                                if (isDark) Color(0xFFFCD34D) else Color(0xFFB45309)
-                                            }
-                                        )
-                                    }
-                                }
                             }
 
-                            Spacer(modifier = Modifier.height(2.dp))
-                            Text(
-                                text = "$timeText • ${if (language == Language.BENGALI) "যোগ করেছেন:" else "By:"} ${rec.performedBy}",
-                                fontSize = 10.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            if (rec.note.isNotBlank()) {
-                                Text(
-                                    text = "${if (language == Language.BENGALI) "নোট:" else "Note:"} ${rec.note}",
-                                    fontSize = 10.5.sp,
-                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f)
+                            if (index < visibleRecords.lastIndex) {
+                                HorizontalDivider(
+                                    modifier = Modifier.padding(vertical = 3.dp),
+                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
                                 )
                             }
-                        }
-
-                        if (index < visibleRecords.lastIndex) {
-                            HorizontalDivider(
-                                modifier = Modifier.padding(vertical = 3.dp),
-                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
-                            )
                         }
                     }
 
