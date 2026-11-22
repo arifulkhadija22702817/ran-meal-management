@@ -120,7 +120,7 @@ private enum class AdminWorkspaceTab(
 ) {
     HISTORY("আপডেট হিস্ট্রি", "Update Log", Icons.Default.History, "admin_tab_history"),
     RATES("হিসাব ও রেট", "Rates & Mode", Icons.Default.Tune, "admin_tab_rates"),
-    NOTICE_ROSTER("নোটিশ ও বাজার", "Notice & Roster", Icons.Default.Campaign, "admin_tab_notice_roster"),
+    NOTICE_ROSTER("নোটিশ ও রোস্টার", "Notice & Roster", Icons.Default.Campaign, "admin_tab_notice_roster"),
     LOANS("টাকা ধার", "Loans", Icons.Default.AccountBalance, "admin_tab_loans"),
     MANAGE("ব্যবস্থাপনা", "Manage & Reset", Icons.Default.Settings, "admin_tab_manage")
 }
@@ -602,14 +602,14 @@ fun AdminAuditScreen(
                             Text(
                                 text = if (activeNoticesCount > 0) {
                                     if (isBengali)
-                                        "🟢 ওভারভিউতে ${activeNoticesCount}টি নোটিশ দেখানো হচ্ছে"
+                                        "🟢 ওভারভিউতে ${activeNoticesCount}টি নোটিশ চালু"
                                     else
-                                        "🟢 Showing $activeNoticesCount notice(s) on Overview"
+                                        "🟢 ${activeNoticesCount} notice(s) active on Overview"
                                 } else {
                                     if (isBengali)
-                                        "⚪ ওভারভিউতে হাইড আছে • নোটিশ দিলে দেখাবে"
+                                        "⚪ ওভারভিউতে নোটিশ হাইড (নিচে লিখলে দেখাবে)"
                                     else
-                                        "⚪ Hidden on Overview • Add a notice to show"
+                                        "⚪ Notice hidden on Overview (add below to show)"
                                 },
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.SemiBold,
@@ -1088,9 +1088,9 @@ fun AdminAuditScreen(
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
                                 text = if (isBengali)
-                                    "🔒 সদস্যের নাম ও সময়সহ স্থায়ী হিস্ট্রি (ডিলিট/এডিট অযোগ্য)"
+                                    "🔒 স্থায়ী ইতিহাস (কেউ পরিবর্তন বা মুছতে পারবে না)"
                                 else
-                                    "🔒 Permanent log with member name & timestamp (non-editable)",
+                                    "🔒 Immutable History (cannot be edited or deleted)",
                                 fontSize = 11.5.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.onSurface

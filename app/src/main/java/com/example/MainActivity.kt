@@ -511,7 +511,7 @@ fun MainAppContent(
                         language = language,
                         isAdmin = isAdmin,
                         onNavigateToMealSheet = { selectedTabIndex = 1 },
-                        onNavigateToBazaar = { selectedTabIndex = 2 },
+                        onNavigateToBazaar = null,
                         onNavigateToReports = { if (isAdmin) selectedTabIndex = 6 },
                         onNavigateToJomaTk = { selectedTabIndex = 3 },
                         onNavigateToAdminPanel = { if (isAdmin) selectedTabIndex = 7 },

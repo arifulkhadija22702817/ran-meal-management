@@ -228,12 +228,6 @@ fun UtilitiesScreen(
                                     )
                                 }
                             }
-                            Spacer(modifier = Modifier.height(2.dp))
-                            Text(
-                                text = "Split equally among $membersCount members",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
-                            )
                         }
 
                         Row(verticalAlignment = Alignment.CenterVertically) {

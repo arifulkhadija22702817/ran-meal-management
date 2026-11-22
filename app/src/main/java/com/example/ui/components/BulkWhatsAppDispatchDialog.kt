@@ -99,16 +99,14 @@ fun BulkWhatsAppDispatchDialog(
                     )
                 }
                 Spacer(modifier = Modifier.width(10.dp))
-                Column {
-                    Text(
-                        text = if (language == Language.BENGALI)
-                            "সবার ইনবক্সে ব্যক্তিগত হিসাব প্রেরণ"
-                        else
-                            "One-Click All Member Dispatcher",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
+                Text(
+                    text = if (language == Language.BENGALI)
+                        "সবার হোয়াটসঅ্যাপে হিসাব প্রেরণ"
+                    else
+                        "Send Reports via WhatsApp",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
             }
         },
         text = {
@@ -272,21 +270,23 @@ fun BulkWhatsAppDispatchDialog(
                                             fontSize = 11.sp,
                                             color = if (hasPhone) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error
                                         )
-                                        val cashLabel = if (memSummary.netBalance >= 0) {
-                                            "টাকা ফেরত: +৳${String.format(Locale.US, "%.0f", memSummary.netBalance)}"
-                                        } else {
-                                            "টাকা দিবেন: -৳${String.format(Locale.US, "%.0f", -memSummary.netBalance)}"
-                                        }
-                                        val riceLabel = when {
-                                            memSummary.remainingPots > 0.001 -> "চাউল ফেরত: +${String.format(Locale.US, "%.1f", memSummary.remainingPots)} পট"
-                                            memSummary.remainingPots < -0.001 -> "চাউল দিবেন: -${String.format(Locale.US, "%.1f", -memSummary.remainingPots)} পট"
-                                            else -> "চাউল: সমান"
-                                        }
                                         Text(
-                                            text = "$cashLabel • $riceLabel",
+                                            text = if (memSummary.netBalance >= 0)
+                                                "টাকা ফেরত: +৳${String.format(Locale.US, "%.0f", memSummary.netBalance)}"
+                                            else
+                                                "টাকা দিবে: -৳${String.format(Locale.US, "%.0f", -memSummary.netBalance)}",
                                             fontSize = 11.sp,
                                             fontWeight = FontWeight.SemiBold,
-                                            color = if (memSummary.netBalance >= 0 && memSummary.remainingPots >= 0) SentGreen else Color(0xFFDC2626)
+                                            color = if (memSummary.netBalance >= 0) SentGreen else Color(0xFFDC2626)
+                                        )
+                                        Text(
+                                            text = if (memSummary.remainingPots >= 0.0)
+                                                "চাউল ফেরত: +${String.format(Locale.US, "%.1f", memSummary.remainingPots)} পট"
+                                            else
+                                                "চাউল দিবে: -${String.format(Locale.US, "%.1f", -memSummary.remainingPots)} পট",
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = if (memSummary.remainingPots >= 0.0) Color(0xFF0284C7) else Color(0xFFDC2626)
                                         )
                                     }
                                 }

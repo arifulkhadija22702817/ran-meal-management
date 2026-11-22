@@ -25,7 +25,6 @@ import java.io.FileOutputStream
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import kotlin.math.abs
 
 object PdfReportGenerator {
 
@@ -38,25 +37,41 @@ object PdfReportGenerator {
 
     private const val PAGE_WIDTH = 595
     private const val PAGE_HEIGHT = 842
-    private const val LEFT_MARGIN = 36f
-    private const val RIGHT_EDGE = 559f
-    private const val CONTENT_WIDTH = (RIGHT_EDGE - LEFT_MARGIN).toInt()
-    private const val FOOTER_LIMIT_Y = 768f
+    private const val LEFT_MARGIN = 32f
+    private const val RIGHT_MARGIN = 563f
+    private const val CONTENT_WIDTH = RIGHT_MARGIN - LEFT_MARGIN // 531pt
+    private const val MAX_CONTENT_Y = 780f
 
-    private fun drawWrappedText(
+    private fun buildLayout(
+        text: String,
+        paint: TextPaint,
+        maxWidth: Float,
+        alignment: Layout.Alignment = Layout.Alignment.ALIGN_NORMAL
+    ): StaticLayout {
+        val safeWidth = maxWidth.toInt().coerceAtLeast(1)
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            StaticLayout.Builder.obtain(text, 0, text.length, paint, safeWidth)
+                .setAlignment(alignment)
+                .setLineSpacing(1.5f, 1.1f)
+                .setIncludePad(false)
+                .build()
+        } else {
+            @Suppress("DEPRECATION")
+            StaticLayout(text, paint, safeWidth, alignment, 1.1f, 1.5f, false)
+        }
+    }
+
+    private fun drawWrapped(
         canvas: Canvas,
         text: String,
         x: Float,
         y: Float,
-        width: Int,
+        maxWidth: Float,
         paint: TextPaint,
         alignment: Layout.Alignment = Layout.Alignment.ALIGN_NORMAL
     ): Float {
-        val layout = StaticLayout.Builder.obtain(text, 0, text.length, paint, width.coerceAtLeast(20))
-            .setAlignment(alignment)
-            .setLineSpacing(2f, 1.0f)
-            .setIncludePad(false)
-            .build()
+        if (text.isEmpty()) return 0f
+        val layout = buildLayout(text, paint, maxWidth, alignment)
         canvas.save()
         canvas.translate(x, y)
         layout.draw(canvas)
@@ -64,48 +79,49 @@ object PdfReportGenerator {
         return layout.height.toFloat()
     }
 
-    private fun drawFooter(
-        canvas: Canvas,
-        messName: String,
-        subtitle: String,
-        generatedAt: String,
-        pageNumber: Int
-    ) {
-        val linePaint = Paint().apply {
-            color = Color.rgb(214, 224, 218)
+    private fun measureWrappedHeight(
+        text: String,
+        maxWidth: Float,
+        paint: TextPaint
+    ): Float {
+        if (text.isEmpty()) return 0f
+        return buildLayout(text, paint, maxWidth).height.toFloat()
+    }
+
+    private fun drawFooter(canvas: Canvas, messName: String, generatedAt: String, pageNum: Int, normalType: Typeface) {
+        val linePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(210, 218, 214)
             strokeWidth = 0.8f
         }
-        canvas.drawLine(LEFT_MARGIN, 800f, RIGHT_EDGE, 800f, linePaint)
+        canvas.drawLine(LEFT_MARGIN, 804f, RIGHT_MARGIN, 804f, linePaint)
 
-        val footerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        val footerPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.rgb(100, 116, 139)
             textSize = 8f
-            typeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
+            typeface = normalType
         }
-        canvas.drawText("$messName  •  $subtitle  •  $generatedAt", LEFT_MARGIN, 814f, footerPaint)
-
-        footerPaint.textAlign = Paint.Align.RIGHT
-        canvas.drawText("Page $pageNumber", RIGHT_EDGE, 814f, footerPaint)
-    }
-
-    private fun formatCashSettlementShort(netBalance: Double): String {
-        return when {
-            netBalance > 0.009 -> String.format(Locale.US, "+Tk %.0f Back", netBalance)
-            netBalance < -0.009 -> String.format(Locale.US, "-Tk %.0f Pay Mgr", -netBalance)
-            else -> "Tk 0 Settled"
-        }
-    }
-
-    private fun formatRiceSettlementShort(remainingPots: Double): String {
-        return when {
-            remainingPots > 0.009 -> String.format(Locale.US, "+%.1fp Back", remainingPots)
-            remainingPots < -0.009 -> String.format(Locale.US, "-%.1fp Give Mgr", -remainingPots)
-            else -> "0.0p OK"
-        }
+        drawWrapped(
+            canvas,
+            "$messName • Generated: $generatedAt",
+            LEFT_MARGIN,
+            811f,
+            CONTENT_WIDTH - 65f,
+            footerPaint
+        )
+        drawWrapped(
+            canvas,
+            "Page $pageNum",
+            RIGHT_MARGIN - 60f,
+            811f,
+            60f,
+            footerPaint,
+            Layout.Alignment.ALIGN_OPPOSITE
+        )
     }
 
     /**
-     * Generates a clean, serialized, multi-page monthly PDF report for the entire mess.
+     * Generates a clean, multi-page, non-clipping monthly PDF report for the entire mess
+     * with serial numbers, full wrapped text, and both Cash + Rice Pot final settlements.
      */
     fun generateMonthlyReport(
         context: Context,
@@ -115,9 +131,7 @@ object PdfReportGenerator {
         utilities: List<Utility>
     ): File {
         val reportsDir = File(context.cacheDir, "reports")
-        if (!reportsDir.exists()) {
-            reportsDir.mkdirs()
-        }
+        if (!reportsDir.exists()) reportsDir.mkdirs()
 
         val fileName = "Meal_Management_Report_${month.replace("-", "_")}.pdf"
         val pdfFile = File(reportsDir, fileName)
@@ -126,338 +140,254 @@ object PdfReportGenerator {
         val boldType = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
         val normalType = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
         val generatedAt = SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.US).format(Date())
-        val isFixedDaily = summary.calculationMode == CALCULATION_MODE_FIXED_DAILY
+
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        val textPaint = TextPaint(Paint.ANTI_ALIAS_FLAG)
+
+        fun drawMonthlyTableHeader(canvas: Canvas, y: Float): Float {
+            val headerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(13, 104, 59) }
+            canvas.drawRect(LEFT_MARGIN, y, RIGHT_MARGIN, y + 24f, headerPaint)
+
+            val hText = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.WHITE
+                textSize = 8f
+                typeface = boldType
+            }
+            drawWrapped(canvas, "SL", 36f, y + 7f, 20f, hText)
+            drawWrapped(canvas, "MEMBER", 58f, y + 7f, 104f, hText)
+            drawWrapped(canvas, "MEALS", 164f, y + 7f, 36f, hText)
+            drawWrapped(canvas, "POTS (D/E)", 202f, y + 7f, 60f, hText)
+            drawWrapped(canvas, "COST", 264f, y + 7f, 52f, hText)
+            drawWrapped(canvas, "JOMA TK", 318f, y + 7f, 54f, hText)
+            drawWrapped(canvas, "CASH RESULT", 374f, y + 7f, 94f, hText)
+            drawWrapped(canvas, "RICE RESULT", 470f, y + 7f, 90f, hText)
+            return y + 24f
+        }
 
         var pageNumber = 1
         var page = document.startPage(PdfDocument.PageInfo.Builder(PAGE_WIDTH, PAGE_HEIGHT, pageNumber).create())
         var canvas = page.canvas
 
-        val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-        val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE
-            color = Color.rgb(203, 213, 225)
-            strokeWidth = 0.8f
-        }
+        // Header Banner
+        paint.color = Color.rgb(13, 104, 59)
+        canvas.drawRect(0f, 0f, PAGE_WIDTH.toFloat(), 88f, paint)
 
-        // Top Header Banner
-        fillPaint.color = Color.rgb(13, 104, 59)
-        canvas.drawRect(0f, 0f, PAGE_WIDTH.toFloat(), 92f, fillPaint)
+        textPaint.color = Color.WHITE
+        textPaint.textSize = 19f
+        textPaint.typeface = boldType
+        val titleH = drawWrapped(canvas, messName, LEFT_MARGIN, 20f, CONTENT_WIDTH, textPaint)
 
-        val titlePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.WHITE
-            textSize = 19f
-            typeface = boldType
+        textPaint.textSize = 10.5f
+        textPaint.typeface = normalType
+        val modeLabel = if (summary.calculationMode == CALCULATION_MODE_FIXED_DAILY) {
+            "Fixed Package"
+        } else {
+            "Bazaar Rate"
         }
-        drawWrappedText(canvas, messName, LEFT_MARGIN, 20f, CONTENT_WIDTH, titlePaint)
-
-        val subPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.rgb(220, 252, 231)
-            textSize = 10.5f
-            typeface = normalType
-        }
-        drawWrappedText(
+        drawWrapped(
             canvas,
-            "Monthly Meal, Rice & Financial Audit Statement  |  Month: $month  |  Generated: $generatedAt",
+            "Monthly Mess Statement • Month: $month • Mode: $modeLabel • $generatedAt",
             LEFT_MARGIN,
-            50f,
+            24f + titleH,
             CONTENT_WIDTH,
-            subPaint
+            textPaint
         )
 
-        // Section 1: Executive Summary Box
-        var yPos = 108f
-        fillPaint.color = Color.rgb(241, 245, 249)
-        canvas.drawRoundRect(LEFT_MARGIN, yPos, RIGHT_EDGE, yPos + 64f, 8f, 8f, fillPaint)
-        canvas.drawRoundRect(LEFT_MARGIN, yPos, RIGHT_EDGE, yPos + 64f, 8f, 8f, strokePaint)
+        // Executive Summary Cards
+        var yPos = 102f
+        paint.color = Color.rgb(240, 246, 243)
+        canvas.drawRoundRect(LEFT_MARGIN, yPos, RIGHT_MARGIN, yPos + 58f, 8f, 8f, paint)
+        paint.style = Paint.Style.STROKE
+        paint.color = Color.rgb(203, 222, 212)
+        paint.strokeWidth = 1f
+        canvas.drawRoundRect(LEFT_MARGIN, yPos, RIGHT_MARGIN, yPos + 58f, 8f, 8f, paint)
+        paint.style = Paint.Style.FILL
 
-        val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.rgb(71, 85, 105)
-            textSize = 8.5f
-            typeface = boldType
-        }
-        val valPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.rgb(13, 104, 59)
-            textSize = 12.5f
-            typeface = boldType
-        }
+        val kpiCols = listOf(42f, 174f, 306f, 438f)
+        val kpiLabels = listOf("TOTAL MEALS", "TOTAL BAZAAR", "MEAL RATE", "RICE STOCK LEFT")
+        val kpiValues = listOf(
+            String.format(Locale.US, "%.1f", summary.totalMeals),
+            String.format(Locale.US, "Tk %.1f", summary.totalBazaarCost),
+            String.format(Locale.US, "Tk %.2f", summary.mealRate),
+            String.format(Locale.US, "%.1f pots", summary.remainingMessPots)
+        )
+        for (i in 0..3) {
+            textPaint.color = Color.rgb(71, 85, 105)
+            textPaint.textSize = 8f
+            textPaint.typeface = boldType
+            drawWrapped(canvas, kpiLabels[i], kpiCols[i], yPos + 12f, 120f, textPaint)
 
-        val col1X = 48f
-        val col2X = 178f
-        val col3X = 310f
-        val col4X = 446f
-
-        canvas.drawText("TOTAL MEALS", col1X, yPos + 22f, labelPaint)
-        canvas.drawText("TOTAL BAZAAR", col2X, yPos + 22f, labelPaint)
-        canvas.drawText(if (isFixedDaily) "FIXED RATE (F/H)" else "MEAL RATE", col3X, yPos + 22f, labelPaint)
-        canvas.drawText("MESS RICE LEFT", col4X, yPos + 22f, labelPaint)
-
-        canvas.drawText(String.format(Locale.US, "%.1f", summary.totalMeals), col1X, yPos + 45f, valPaint)
-        canvas.drawText(String.format(Locale.US, "Tk %.0f", summary.totalBazaarCost), col2X, yPos + 45f, valPaint)
-        val rateText = if (isFixedDaily) {
-            String.format(Locale.US, "Tk %.0f / %.0f", summary.fullMealRate, summary.partialMealRate)
-        } else {
-            String.format(Locale.US, "Tk %.2f", summary.mealRate)
-        }
-        canvas.drawText(rateText, col3X, yPos + 45f, valPaint)
-        canvas.drawText(String.format(Locale.US, "%.1f pots", summary.remainingMessPots), col4X, yPos + 45f, valPaint)
-
-        // Section 2 Header
-        yPos += 84f
-        val secTitlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.rgb(15, 23, 42)
-            textSize = 11f
-            typeface = boldType
-        }
-        canvas.drawText("1. MEMBER-WISE FINAL SETTLEMENT (${summary.memberSummaries.size} MEMBERS)", LEFT_MARGIN, yPos, secTitlePaint)
-        yPos += 10f
-
-        fun drawMemberTableHeader(targetCanvas: Canvas, topY: Float) {
-            fillPaint.color = Color.rgb(13, 104, 59)
-            targetCanvas.drawRect(LEFT_MARGIN, topY, RIGHT_EDGE, topY + 24f, fillPaint)
-
-            val hLeft = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.WHITE
-                textSize = 8f
-                typeface = boldType
-                textAlign = Paint.Align.LEFT
-            }
-            val hRight = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.WHITE
-                textSize = 8f
-                typeface = boldType
-                textAlign = Paint.Align.RIGHT
-            }
-            targetCanvas.drawText("SL", 42f, topY + 15.5f, hLeft)
-            targetCanvas.drawText("MEMBER NAME", 64f, topY + 15.5f, hLeft)
-            targetCanvas.drawText("MEALS", 198f, topY + 15.5f, hRight)
-            targetCanvas.drawText("POTS (DEP/EAT)", 286f, topY + 15.5f, hRight)
-            targetCanvas.drawText("COST (TK)", 356f, topY + 15.5f, hRight)
-            targetCanvas.drawText("JOMA (TK)", 424f, topY + 15.5f, hRight)
-            targetCanvas.drawText("FINAL RESULT (TK & RICE)", 553f, topY + 15.5f, hRight)
+            textPaint.color = Color.rgb(13, 104, 59)
+            textPaint.textSize = 13f
+            drawWrapped(canvas, kpiValues[i], kpiCols[i], yPos + 28f, 120f, textPaint)
         }
 
-        drawMemberTableHeader(canvas, yPos)
-        yPos += 24f
+        // Section Heading
+        yPos += 74f
+        textPaint.color = Color.rgb(15, 23, 42)
+        textPaint.textSize = 10.5f
+        textPaint.typeface = boldType
+        yPos += drawWrapped(
+            canvas,
+            "MEMBER-WISE SERIAL STATEMENT (${summary.memberSummaries.size} MEMBERS)",
+            LEFT_MARGIN,
+            yPos,
+            CONTENT_WIDTH,
+            textPaint
+        ) + 6f
 
-        val rowHeight = 32f
-        val cellLeft = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.rgb(15, 23, 42)
-            textSize = 8.5f
-            typeface = normalType
-        }
-        val cellBoldLeft = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.rgb(15, 23, 42)
-            textSize = 8.5f
-            typeface = boldType
-        }
-        val cellRight = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.rgb(30, 41, 59)
-            textSize = 8.5f
-            typeface = normalType
-            textAlign = Paint.Align.RIGHT
-        }
-        val statusRight = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            textSize = 8f
-            typeface = boldType
-            textAlign = Paint.Align.RIGHT
+        yPos = drawMonthlyTableHeader(canvas, yPos)
+
+        val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(226, 232, 240)
+            strokeWidth = 0.6f
         }
 
         summary.memberSummaries.forEachIndexed { idx, m ->
-            val displayName = if (m.member.roomNumber.isNotBlank()) {
-                "${m.member.name} (R:${m.member.roomNumber})"
+            val sl = "${idx + 1}"
+            val memberLabel = if (m.member.roomNumber.isNotBlank()) {
+                "${m.member.name} (${m.member.roomNumber})"
             } else {
                 m.member.name
             }
-            val nameLayout = StaticLayout.Builder.obtain(displayName, 0, displayName.length, cellBoldLeft, 100)
-                .setLineSpacing(2f, 1.0f)
-                .setIncludePad(false)
-                .build()
-            val dynamicRowHeight = maxOf(rowHeight, nameLayout.height + 14f)
+            val cashResultText = when {
+                m.netBalance > 0 -> String.format(Locale.US, "+Tk %.0f Back", m.netBalance)
+                m.netBalance < 0 -> String.format(Locale.US, "-Tk %.0f Give", -m.netBalance)
+                else -> "Tk 0 Settled"
+            }
+            val riceResultText = when {
+                m.remainingPots > 0.0 -> String.format(Locale.US, "+%.1f p Back", m.remainingPots)
+                m.remainingPots < 0.0 -> String.format(Locale.US, "-%.1f p Give", -m.remainingPots)
+                else -> "0.0 p Equal"
+            }
 
-            if (yPos + dynamicRowHeight > FOOTER_LIMIT_Y) {
-                drawFooter(canvas, messName, "Monthly Audit ($month)", generatedAt, pageNumber)
+            textPaint.textSize = 8.5f
+            textPaint.typeface = normalType
+            val nameH = measureWrappedHeight(memberLabel, 104f, textPaint)
+            val cashH = measureWrappedHeight(cashResultText, 94f, textPaint)
+            val riceH = measureWrappedHeight(riceResultText, 90f, textPaint)
+            val rowHeight = maxOf(22f, maxOf(nameH, maxOf(cashH, riceH)) + 10f)
+
+            if (yPos + rowHeight > MAX_CONTENT_Y) {
+                drawFooter(canvas, messName, generatedAt, pageNumber, normalType)
                 document.finishPage(page)
+
                 pageNumber += 1
                 page = document.startPage(PdfDocument.PageInfo.Builder(PAGE_WIDTH, PAGE_HEIGHT, pageNumber).create())
                 canvas = page.canvas
 
-                val contPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    color = Color.rgb(13, 104, 59)
-                    textSize = 10.5f
-                    typeface = boldType
-                }
-                canvas.drawText("1. MEMBER-WISE FINAL SETTLEMENT (Continued)", LEFT_MARGIN, 38f, contPaint)
-                yPos = 48f
-                drawMemberTableHeader(canvas, yPos)
-                yPos += 24f
+                textPaint.color = Color.rgb(13, 104, 59)
+                textPaint.textSize = 10.5f
+                textPaint.typeface = boldType
+                drawWrapped(canvas, "$messName — Member Breakdown (Continued)", LEFT_MARGIN, 28f, CONTENT_WIDTH, textPaint)
+                yPos = drawMonthlyTableHeader(canvas, 46f)
             }
 
             if (idx % 2 == 1) {
-                fillPaint.color = Color.rgb(248, 250, 252)
-                canvas.drawRect(LEFT_MARGIN, yPos, RIGHT_EDGE, yPos + dynamicRowHeight, fillPaint)
+                paint.color = Color.rgb(248, 250, 252)
+                canvas.drawRect(LEFT_MARGIN, yPos, RIGHT_MARGIN, yPos + rowHeight, paint)
             }
-            canvas.drawRect(LEFT_MARGIN, yPos, RIGHT_EDGE, yPos + dynamicRowHeight, strokePaint)
 
-            val centerOffset = (dynamicRowHeight - rowHeight) / 2f
-            // Serial Number
-            canvas.drawText("${idx + 1}.", 42f, yPos + 19f + centerOffset, cellLeft)
+            val topPad = yPos + 5f
+            textPaint.textSize = 8.5f
+            textPaint.typeface = boldType
+            textPaint.color = Color.rgb(71, 85, 105)
+            drawWrapped(canvas, sl, 36f, topPad, 20f, textPaint)
 
-            // Wrapped member name cleanly inside cell
-            canvas.save()
-            canvas.translate(64f, yPos + 7f)
-            nameLayout.draw(canvas)
-            canvas.restore()
-
-            canvas.drawText(String.format(Locale.US, "%.1f", m.totalMeals), 198f, yPos + 19f + centerOffset, cellRight)
-            canvas.drawText(
-                String.format(Locale.US, "%.1f / %.1f", m.member.potDeposits, m.totalPotsConsumed),
-                286f,
-                yPos + 19f + centerOffset,
-                cellRight
+            textPaint.typeface = normalType
+            textPaint.color = Color.rgb(15, 23, 42)
+            drawWrapped(canvas, memberLabel, 58f, topPad, 104f, textPaint)
+            drawWrapped(canvas, String.format(Locale.US, "%.1f", m.totalMeals), 164f, topPad, 36f, textPaint)
+            drawWrapped(
+                canvas,
+                String.format(Locale.US, "%.0f/%.1f", m.member.potDeposits, m.totalPotsConsumed),
+                202f,
+                topPad,
+                60f,
+                textPaint
             )
-            canvas.drawText(String.format(Locale.US, "%.0f", m.mealCost + m.utilityShare), 356f, yPos + 19f + centerOffset, cellRight)
-            canvas.drawText(String.format(Locale.US, "%.0f", m.cashDeposited), 424f, yPos + 19f + centerOffset, cellRight)
+            drawWrapped(canvas, String.format(Locale.US, "Tk %.0f", m.totalCost), 264f, topPad, 52f, textPaint)
+            drawWrapped(canvas, String.format(Locale.US, "Tk %.0f", m.cashDeposited), 318f, topPad, 54f, textPaint)
 
-            // Cash Settlement Line
-            statusRight.color = when {
-                m.netBalance > 0.009 -> Color.rgb(22, 163, 74)
-                m.netBalance < -0.009 -> Color.rgb(220, 38, 38)
+            textPaint.typeface = boldType
+            textPaint.color = when {
+                m.netBalance > 0 -> Color.rgb(22, 163, 74)
+                m.netBalance < 0 -> Color.rgb(220, 38, 38)
                 else -> Color.rgb(71, 85, 105)
             }
-            canvas.drawText(formatCashSettlementShort(m.netBalance), 553f, yPos + 12.5f + centerOffset, statusRight)
+            drawWrapped(canvas, cashResultText, 374f, topPad, 94f, textPaint)
 
-            // Rice Settlement Line
-            statusRight.color = when {
-                m.remainingPots > 0.009 -> Color.rgb(2, 132, 199)
-                m.remainingPots < -0.009 -> Color.rgb(217, 119, 6)
-                else -> Color.rgb(100, 116, 139)
+            textPaint.color = when {
+                m.remainingPots > 0.0 -> Color.rgb(2, 132, 199)
+                m.remainingPots < 0.0 -> Color.rgb(220, 38, 38)
+                else -> Color.rgb(71, 85, 105)
             }
-            canvas.drawText(formatRiceSettlementShort(m.remainingPots), 553f, yPos + 25f + centerOffset, statusRight)
+            drawWrapped(canvas, riceResultText, 470f, topPad, 90f, textPaint)
 
-            yPos += dynamicRowHeight
+            yPos += rowHeight
+            canvas.drawLine(LEFT_MARGIN, yPos, RIGHT_MARGIN, yPos, borderPaint)
         }
 
-        // Totals Summary Row
-        if (yPos + 24f > FOOTER_LIMIT_Y) {
-            drawFooter(canvas, messName, "Monthly Audit ($month)", generatedAt, pageNumber)
+        // Shared Utilities Section (Serial Numbered, Full Wrap, Multi-Page Safe)
+        yPos += 16f
+        if (yPos + 40f > MAX_CONTENT_Y) {
+            drawFooter(canvas, messName, generatedAt, pageNumber, normalType)
             document.finishPage(page)
             pageNumber += 1
             page = document.startPage(PdfDocument.PageInfo.Builder(PAGE_WIDTH, PAGE_HEIGHT, pageNumber).create())
             canvas = page.canvas
-            yPos = 44f
-        }
-        fillPaint.color = Color.rgb(236, 253, 245)
-        canvas.drawRect(LEFT_MARGIN, yPos, RIGHT_EDGE, yPos + 24f, fillPaint)
-        canvas.drawRect(LEFT_MARGIN, yPos, RIGHT_EDGE, yPos + 24f, strokePaint)
-
-        val totalBoldLeft = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.rgb(6, 95, 70)
-            textSize = 8.5f
-            typeface = boldType
-        }
-        val totalBoldRight = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.rgb(6, 95, 70)
-            textSize = 8.5f
-            typeface = boldType
-            textAlign = Paint.Align.RIGHT
-        }
-        val sumCost = summary.memberSummaries.sumOf { it.totalCost }
-        val sumCash = summary.memberSummaries.sumOf { it.cashDeposited }
-        canvas.drawText("TOTAL", 64f, yPos + 15.5f, totalBoldLeft)
-        canvas.drawText(String.format(Locale.US, "%.1f", summary.totalMeals), 198f, yPos + 15.5f, totalBoldRight)
-        canvas.drawText(
-            String.format(Locale.US, "%.1f / %.1f", summary.totalPotsDeposited, summary.totalPotsConsumed),
-            286f,
-            yPos + 15.5f,
-            totalBoldRight
-        )
-        canvas.drawText(String.format(Locale.US, "%.0f", sumCost), 356f, yPos + 15.5f, totalBoldRight)
-        canvas.drawText(String.format(Locale.US, "%.0f", sumCash), 424f, yPos + 15.5f, totalBoldRight)
-        canvas.drawText("Balanced", 553f, yPos + 15.5f, totalBoldRight)
-        yPos += 40f
-
-        // Section 3: Shared Utilities Breakdown (Serialized)
-        if (yPos + 54f > FOOTER_LIMIT_Y) {
-            drawFooter(canvas, messName, "Monthly Audit ($month)", generatedAt, pageNumber)
-            document.finishPage(page)
-            pageNumber += 1
-            page = document.startPage(PdfDocument.PageInfo.Builder(PAGE_WIDTH, PAGE_HEIGHT, pageNumber).create())
-            canvas = page.canvas
-            yPos = 44f
+            yPos = 32f
         }
 
-        canvas.drawText(
-            "2. SHARED UTILITIES BREAKDOWN (Total: Tk ${String.format(Locale.US, "%.1f", summary.totalUtilityCost)} | Per Member: Tk ${String.format(Locale.US, "%.2f", summary.perMemberUtility)})",
+        textPaint.color = Color.rgb(13, 104, 59)
+        textPaint.textSize = 10f
+        textPaint.typeface = boldType
+        yPos += drawWrapped(
+            canvas,
+            "SHARED UTILITIES (Total: Tk ${String.format(Locale.US, "%.1f", summary.totalUtilityCost)} | Per Member: Tk ${String.format(Locale.US, "%.2f", summary.perMemberUtility)})",
             LEFT_MARGIN,
             yPos,
-            secTitlePaint
-        )
-        yPos += 10f
+            CONTENT_WIDTH,
+            textPaint
+        ) + 6f
 
-        val monthUtilities = utilities.filter { it.month == month }
-        if (monthUtilities.isEmpty()) {
-            fillPaint.color = Color.rgb(248, 250, 252)
-            canvas.drawRoundRect(LEFT_MARGIN, yPos, RIGHT_EDGE, yPos + 28f, 6f, 6f, fillPaint)
-            canvas.drawRoundRect(LEFT_MARGIN, yPos, RIGHT_EDGE, yPos + 28f, 6f, 6f, strokePaint)
-            canvas.drawText("No utility bills recorded for $month.", LEFT_MARGIN + 12f, yPos + 18f, cellLeft)
+        if (utilities.isEmpty()) {
+            textPaint.color = Color.rgb(100, 116, 139)
+            textPaint.textSize = 8.5f
+            textPaint.typeface = normalType
+            yPos += drawWrapped(canvas, "No shared utility bills recorded for this period.", LEFT_MARGIN, yPos, CONTENT_WIDTH, textPaint)
         } else {
-            fillPaint.color = Color.rgb(226, 232, 240)
-            canvas.drawRect(LEFT_MARGIN, yPos, RIGHT_EDGE, yPos + 20f, fillPaint)
-            val uhPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.rgb(30, 41, 59)
-                textSize = 8f
-                typeface = boldType
-            }
-            canvas.drawText("SL", 44f, yPos + 13.5f, uhPaint)
-            canvas.drawText("UTILITY TITLE", 72f, yPos + 13.5f, uhPaint)
-            canvas.drawText("CATEGORY", 340f, yPos + 13.5f, uhPaint)
-            uhPaint.textAlign = Paint.Align.RIGHT
-            canvas.drawText("AMOUNT (TK)", 551f, yPos + 13.5f, uhPaint)
-            yPos += 20f
+            utilities.forEachIndexed { idx, u ->
+                val utilLine = "${idx + 1}. [${u.month}] ${u.title} (${u.category}) — Tk ${String.format(Locale.US, "%.1f", u.amount)}"
+                textPaint.textSize = 8.5f
+                textPaint.typeface = normalType
+                val lineH = measureWrappedHeight(utilLine, CONTENT_WIDTH - 12f, textPaint) + 5f
 
-            monthUtilities.forEachIndexed { idx, util ->
-                val utilTitleLayout = StaticLayout.Builder.obtain(util.title, 0, util.title.length, cellLeft, 255)
-                    .setLineSpacing(2f, 1.0f)
-                    .setIncludePad(false)
-                    .build()
-                val utilRowH = maxOf(20f, utilTitleLayout.height + 10f)
-                if (yPos + utilRowH > FOOTER_LIMIT_Y) {
-                    drawFooter(canvas, messName, "Monthly Audit ($month)", generatedAt, pageNumber)
+                if (yPos + lineH > MAX_CONTENT_Y) {
+                    drawFooter(canvas, messName, generatedAt, pageNumber, normalType)
                     document.finishPage(page)
                     pageNumber += 1
                     page = document.startPage(PdfDocument.PageInfo.Builder(PAGE_WIDTH, PAGE_HEIGHT, pageNumber).create())
                     canvas = page.canvas
-                    yPos = 44f
+                    yPos = 32f
                 }
-                if (idx % 2 == 1) {
-                    fillPaint.color = Color.rgb(248, 250, 252)
-                    canvas.drawRect(LEFT_MARGIN, yPos, RIGHT_EDGE, yPos + utilRowH, fillPaint)
-                }
-                canvas.drawRect(LEFT_MARGIN, yPos, RIGHT_EDGE, yPos + utilRowH, strokePaint)
-                canvas.drawText("${idx + 1}.", 44f, yPos + 13.5f, cellLeft)
-                canvas.save()
-                canvas.translate(72f, yPos + 5f)
-                utilTitleLayout.draw(canvas)
-                canvas.restore()
-                canvas.drawText(util.category.ifBlank { "GENERAL" }, 340f, yPos + 13.5f, cellLeft)
-                canvas.drawText(String.format(Locale.US, "Tk %.1f", util.amount), 551f, yPos + 13.5f, cellRight)
-                yPos += utilRowH
+
+                textPaint.color = Color.rgb(51, 65, 85)
+                yPos += drawWrapped(canvas, utilLine, LEFT_MARGIN + 6f, yPos, CONTENT_WIDTH - 12f, textPaint) + 4f
             }
         }
 
-        drawFooter(canvas, messName, "Monthly Audit ($month)", generatedAt, pageNumber)
+        drawFooter(canvas, messName, generatedAt, pageNumber, normalType)
         document.finishPage(page)
 
-        FileOutputStream(pdfFile).use { out ->
-            document.writeTo(out)
-        }
+        FileOutputStream(pdfFile).use { out -> document.writeTo(out) }
         document.close()
-
         return pdfFile
     }
 
     /**
-     * Generates a complete, clean, serialized multi-page personal statement PDF for a single member.
+     * Generates a neatly formatted, serial-numbered multi-page personal statement PDF
+     * with wrapped text (zero clipping) and clear Cash + Rice Pot final settlements.
      */
     fun generateMemberFullStatementPdf(
         context: Context,
@@ -465,9 +395,7 @@ object PdfReportGenerator {
         statement: MessCalculator.MemberFullStatement
     ): File {
         val reportsDir = File(context.cacheDir, "reports")
-        if (!reportsDir.exists()) {
-            reportsDir.mkdirs()
-        }
+        if (!reportsDir.exists()) reportsDir.mkdirs()
 
         val safeName = statement.member.name
             .replace(Regex("[^a-zA-Z0-9_\\-]"), "_")
@@ -484,36 +412,27 @@ object PdfReportGenerator {
         val normalType = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
         val generatedAt = SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.US).format(Date())
 
-        val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE
-            color = Color.rgb(203, 213, 225)
-            strokeWidth = 0.8f
-        }
-        val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        val textPaint = TextPaint(Paint.ANTI_ALIAS_FLAG)
 
-        fun drawDailyTableHeader(canvas: Canvas, y: Float) {
-            fillPaint.color = Color.rgb(13, 104, 59)
-            canvas.drawRect(LEFT_MARGIN, y, RIGHT_EDGE, y + 22f, fillPaint)
+        fun drawDailyTableHeader(canvas: Canvas, y: Float): Float {
+            val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(13, 104, 59) }
+            canvas.drawRect(LEFT_MARGIN, y, RIGHT_MARGIN, y + 22f, bgPaint)
 
-            val hLeft = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            val hText = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = Color.WHITE
-                textSize = 8f
+                textSize = 8.2f
                 typeface = boldType
             }
-            val hRight = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.WHITE
-                textSize = 8f
-                typeface = boldType
-                textAlign = Paint.Align.RIGHT
-            }
-            canvas.drawText("SL", 42f, y + 14.5f, hLeft)
-            canvas.drawText("DATE", 74f, y + 14.5f, hLeft)
-            canvas.drawText("BREAKFAST", 220f, y + 14.5f, hRight)
-            canvas.drawText("LUNCH", 282f, y + 14.5f, hRight)
-            canvas.drawText("DINNER", 344f, y + 14.5f, hRight)
-            canvas.drawText("TOTAL", 404f, y + 14.5f, hRight)
-            canvas.drawText("TYPE", 442f, y + 14.5f, hLeft)
-            canvas.drawText("COST (TK)", 552f, y + 14.5f, hRight)
+            drawWrapped(canvas, "SL", 38f, y + 6f, 26f, hText)
+            drawWrapped(canvas, "DATE", 68f, y + 6f, 88f, hText)
+            drawWrapped(canvas, "BREAKFAST", 160f, y + 6f, 58f, hText)
+            drawWrapped(canvas, "LUNCH", 224f, y + 6f, 48f, hText)
+            drawWrapped(canvas, "DINNER", 278f, y + 6f, 50f, hText)
+            drawWrapped(canvas, "TOTAL", 334f, y + 6f, 48f, hText)
+            drawWrapped(canvas, "TYPE", 388f, y + 6f, 70f, hText)
+            drawWrapped(canvas, "COST (TK)", 466f, y + 6f, 90f, hText)
+            return y + 22f
         }
 
         var pageNumber = 1
@@ -521,107 +440,129 @@ object PdfReportGenerator {
         var canvas = page.canvas
 
         // Header Banner
-        fillPaint.color = Color.rgb(13, 104, 59)
-        canvas.drawRect(0f, 0f, PAGE_WIDTH.toFloat(), 94f, fillPaint)
+        paint.color = Color.rgb(13, 104, 59)
+        canvas.drawRect(0f, 0f, PAGE_WIDTH.toFloat(), 92f, paint)
 
-        val titleTp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.WHITE
-            textSize = 19f
-            typeface = boldType
-        }
-        drawWrappedText(canvas, messName, LEFT_MARGIN, 18f, CONTENT_WIDTH, titleTp)
+        textPaint.color = Color.WHITE
+        textPaint.textSize = 19f
+        textPaint.typeface = boldType
+        val messH = drawWrapped(canvas, messName, LEFT_MARGIN, 18f, CONTENT_WIDTH, textPaint)
 
-        val subTp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.rgb(220, 252, 231)
-            textSize = 10.5f
-            typeface = normalType
-        }
-        val periodLabel = if (statement.totalActiveDays > 0) {
-            "Personal Statement  |  Period: ${statement.startDate} to ${statement.endDate} (${statement.totalActiveDays} days)"
-        } else {
-            "Personal Statement  |  No meal entries recorded yet"
-        }
-        drawWrappedText(canvas, periodLabel, LEFT_MARGIN, 50f, CONTENT_WIDTH, subTp)
-
-        // Member Profile Box
-        var yPos = 108f
-        fillPaint.color = Color.rgb(248, 250, 252)
-        canvas.drawRoundRect(LEFT_MARGIN, yPos, RIGHT_EDGE, yPos + 52f, 8f, 8f, fillPaint)
-        canvas.drawRoundRect(LEFT_MARGIN, yPos, RIGHT_EDGE, yPos + 52f, 8f, 8f, strokePaint)
-
-        val namePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.rgb(15, 23, 42)
-            textSize = 13f
-            typeface = boldType
-        }
-        val roomInfo = if (statement.member.roomNumber.isNotBlank()) "  •  Room: ${statement.member.roomNumber}" else ""
-        canvas.drawText("${statement.member.name}$roomInfo", 48f, yPos + 21f, namePaint)
-
-        val infoPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.rgb(71, 85, 105)
-            textSize = 9f
-            typeface = normalType
-        }
-        val phoneInfo = if (statement.member.phone.isNotBlank()) statement.member.phone else "Not saved"
-        val statusInfo = if (statement.member.active) "Active Member" else "Inactive"
-        canvas.drawText("Phone: $phoneInfo  |  Status: $statusInfo  |  Generated: $generatedAt", 48f, yPos + 39f, infoPaint)
-
-        // 4 KPI Cards Box
-        yPos += 64f
-        fillPaint.color = Color.rgb(236, 253, 245)
-        canvas.drawRoundRect(LEFT_MARGIN, yPos, RIGHT_EDGE, yPos + 58f, 8f, 8f, fillPaint)
-        canvas.drawRoundRect(LEFT_MARGIN, yPos, RIGHT_EDGE, yPos + 58f, 8f, 8f, strokePaint)
-
-        val c1 = 48f
-        val c2 = 175f
-        val c3 = 300f
-        val c4 = 428f
-
-        val kpiLabel = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.rgb(71, 85, 105)
-            textSize = 8f
-            typeface = boldType
-        }
-        val kpiVal = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            textSize = 12f
-            typeface = boldType
-        }
-
-        canvas.drawText("CASH DEPOSITED", c1, yPos + 20f, kpiLabel)
-        canvas.drawText("TOTAL COST", c2, yPos + 20f, kpiLabel)
-        canvas.drawText("MEALS / POTS EATEN", c3, yPos + 20f, kpiLabel)
-        canvas.drawText("CASH NET BALANCE", c4, yPos + 20f, kpiLabel)
-
-        kpiVal.color = Color.rgb(13, 104, 59)
-        canvas.drawText(String.format(Locale.US, "Tk %.0f", statement.cashDeposited), c1, yPos + 42f, kpiVal)
-        kpiVal.color = Color.rgb(15, 23, 42)
-        canvas.drawText(String.format(Locale.US, "Tk %.0f", statement.totalCost), c2, yPos + 42f, kpiVal)
-        canvas.drawText(String.format(Locale.US, "%.1f / %.1fp", statement.totalMeals, statement.totalPotsConsumed), c3, yPos + 42f, kpiVal)
-        kpiVal.color = if (statement.netBalance >= 0) Color.rgb(22, 163, 74) else Color.rgb(220, 38, 38)
-        canvas.drawText(
-            if (statement.netBalance >= 0) String.format(Locale.US, "+Tk %.0f (Back)", statement.netBalance)
-            else String.format(Locale.US, "-Tk %.0f (Due)", -statement.netBalance),
-            c4,
-            yPos + 42f,
-            kpiVal
+        textPaint.textSize = 11f
+        textPaint.typeface = normalType
+        val subH = drawWrapped(
+            canvas,
+            "Personal Meal & Final Account Statement",
+            LEFT_MARGIN,
+            22f + messH,
+            CONTENT_WIDTH,
+            textPaint
         )
 
-        // Section 1: Serialized Complete Account Breakdown
-        yPos += 70f
-        val bodyTp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.rgb(30, 41, 59)
-            textSize = 9f
-            typeface = normalType
+        val periodLabel = if (statement.totalActiveDays > 0) {
+            "Active Period: ${statement.startDate} to ${statement.endDate} (${statement.totalActiveDays} days)"
+        } else {
+            "Active Period: No meal entries recorded yet"
         }
-        val riceStatusLine = when {
-            statement.remainingPots > 0.009 -> String.format(Locale.US, "+%.1f pots (Get Back / Refund)", statement.remainingPots)
-            statement.remainingPots < -0.009 -> String.format(Locale.US, "-%.1f pots (Give Manager / Due)", -statement.remainingPots)
+        textPaint.textSize = 9.2f
+        drawWrapped(canvas, periodLabel, LEFT_MARGIN, 25f + messH + subH, CONTENT_WIDTH, textPaint)
+
+        // Member Identity Box
+        var yPos = 104f
+        val roomInfo = if (statement.member.roomNumber.isNotBlank()) "  •  Room: ${statement.member.roomNumber}" else ""
+        val phoneInfo = if (statement.member.phone.isNotBlank()) statement.member.phone else "Not saved"
+        val statusInfo = if (statement.member.active) "Active Member" else "Inactive"
+
+        textPaint.textSize = 12.5f
+        textPaint.typeface = boldType
+        val idTitleH = measureWrappedHeight("${statement.member.name}$roomInfo", CONTENT_WIDTH - 24f, textPaint)
+        textPaint.textSize = 9f
+        textPaint.typeface = normalType
+        val idSubH = measureWrappedHeight("Phone: $phoneInfo  |  Status: $statusInfo  |  Date: $generatedAt", CONTENT_WIDTH - 24f, textPaint)
+        val idBoxH = idTitleH + idSubH + 20f
+
+        paint.color = Color.rgb(244, 247, 245)
+        canvas.drawRoundRect(LEFT_MARGIN, yPos, RIGHT_MARGIN, yPos + idBoxH, 8f, 8f, paint)
+
+        textPaint.color = Color.rgb(20, 30, 24)
+        textPaint.textSize = 12.5f
+        textPaint.typeface = boldType
+        drawWrapped(canvas, "${statement.member.name}$roomInfo", 44f, yPos + 8f, CONTENT_WIDTH - 24f, textPaint)
+
+        textPaint.color = Color.rgb(80, 90, 84)
+        textPaint.textSize = 9f
+        textPaint.typeface = normalType
+        drawWrapped(
+            canvas,
+            "Phone: $phoneInfo  |  Status: $statusInfo  |  Date: $generatedAt",
+            44f,
+            yPos + 12f + idTitleH,
+            CONTENT_WIDTH - 24f,
+            textPaint
+        )
+
+        // Final Settlement Highlight Box (Cash & Rice Pots Clearly Stated)
+        yPos += idBoxH + 10f
+        val cashSettlementLabel = when {
+            statement.netBalance > 0 ->
+                String.format(Locale.US, "+Tk %.1f (Member Gets Back)", statement.netBalance)
+            statement.netBalance < 0 ->
+                String.format(Locale.US, "-Tk %.1f (Pay to Manager)", -statement.netBalance)
+            else -> "Tk 0.0 (Settled)"
+        }
+        val riceSettlementLabel = when {
+            statement.remainingPots > 0.0 ->
+                String.format(Locale.US, "+%.1f pots (Member Gets Back)", statement.remainingPots)
+            statement.remainingPots < 0.0 ->
+                String.format(Locale.US, "-%.1f pots (Give to Manager)", -statement.remainingPots)
             else -> "0.0 pots (Settled)"
         }
+
+        textPaint.textSize = 11.5f
+        textPaint.typeface = boldType
+        val cashH = measureWrappedHeight(cashSettlementLabel, 245f, textPaint)
+        val riceH = measureWrappedHeight(riceSettlementLabel, 245f, textPaint)
+        val settlementBoxH = maxOf(66f, 44f + maxOf(cashH, riceH))
+        paint.color = Color.rgb(236, 253, 245)
+        canvas.drawRoundRect(LEFT_MARGIN, yPos, RIGHT_MARGIN, yPos + settlementBoxH, 8f, 8f, paint)
+        paint.style = Paint.Style.STROKE
+        paint.color = Color.rgb(16, 185, 129)
+        paint.strokeWidth = 1.4f
+        canvas.drawRoundRect(LEFT_MARGIN, yPos, RIGHT_MARGIN, yPos + settlementBoxH, 8f, 8f, paint)
+        paint.style = Paint.Style.FILL
+
+        textPaint.color = Color.rgb(6, 95, 70)
+        textPaint.textSize = 9f
+        textPaint.typeface = boldType
+        drawWrapped(canvas, "FINAL SETTLEMENT RESULT", 44f, yPos + 9f, 240f, textPaint)
+
+        textPaint.textSize = 8.2f
+        textPaint.color = Color.rgb(71, 85, 105)
+        drawWrapped(canvas, "CASH SETTLEMENT", 44f, yPos + 26f, 230f, textPaint)
+        drawWrapped(canvas, "RICE POT SETTLEMENT", 305f, yPos + 26f, 245f, textPaint)
+
+        textPaint.textSize = 11.5f
+        textPaint.typeface = boldType
+        textPaint.color = when {
+            statement.netBalance > 0 -> Color.rgb(22, 163, 74)
+            statement.netBalance < 0 -> Color.rgb(220, 38, 38)
+            else -> Color.rgb(30, 41, 59)
+        }
+        drawWrapped(canvas, cashSettlementLabel, 44f, yPos + 39f, 245f, textPaint)
+
+        textPaint.color = when {
+            statement.remainingPots > 0.0 -> Color.rgb(2, 132, 199)
+            statement.remainingPots < 0.0 -> Color.rgb(220, 38, 38)
+            else -> Color.rgb(30, 41, 59)
+        }
+        drawWrapped(canvas, riceSettlementLabel, 305f, yPos + 39f, 245f, textPaint)
+
+        // Numbered Account Summary Box (Wrapped cleanly via StaticLayout — Zero Overflow)
+        yPos += settlementBoxH + 10f
         val rateLine = if (statement.calculationMode == CALCULATION_MODE_FIXED_DAILY) {
             String.format(
                 Locale.US,
-                "3. Billing Mode: Fixed Daily (Full = Tk %.0f, Half = Tk %.0f)  |  Meal Cost = Tk %.1f",
+                "3. Billing Mode: Fixed Daily Package (Full = Tk %.0f, Half = Tk %.0f) • Meal Cost = Tk %.1f",
                 statement.fullMealRate,
                 statement.partialMealRate,
                 statement.mealCost
@@ -629,22 +570,22 @@ object PdfReportGenerator {
         } else {
             String.format(
                 Locale.US,
-                "3. Billing Mode: Bazaar Rate (Tk %.2f/meal)  |  Meal Cost = Tk %.1f",
+                "3. Billing Mode: Bazaar Rate (Tk %.2f/meal) • Meal Cost = Tk %.1f",
                 statement.effectiveMealRate,
                 statement.mealCost
             )
         }
-        val summaryLines = listOf(
+        val summaryRows = listOf(
             String.format(
                 Locale.US,
-                "1. Rice Pots: Deposited = %.1f pots  |  Consumed = %.1f pots  |  Result = %s",
+                "1. Rice Pots: Deposited = %.1f pots | Consumed = %.1f pots | Final = %+.1f pots",
                 statement.member.potDeposits,
                 statement.totalPotsConsumed,
-                riceStatusLine
+                statement.remainingPots
             ),
             String.format(
                 Locale.US,
-                "2. Meals Eaten: Breakfast = %.1f  |  Lunch = %.1f  |  Dinner = %.1f  |  Total = %.1f meals",
+                "2. Meals Eaten: Breakfast = %.1f | Lunch = %.1f | Dinner = %.1f | Total = %.1f meals",
                 statement.totalBreakfast,
                 statement.totalLunch,
                 statement.totalDinner,
@@ -653,220 +594,185 @@ object PdfReportGenerator {
             rateLine,
             String.format(
                 Locale.US,
-                "4. Utilities & Total: Utility Share = Tk %.1f  |  Total Cost (Meal + Utility) = Tk %.1f",
+                "4. Financials: Cash Deposited = Tk %.1f | Meal Tk %.1f + Utility Tk %.1f = Total Cost Tk %.1f",
+                statement.cashDeposited,
+                statement.mealCost,
                 statement.utilityShare,
                 statement.totalCost
             )
         )
 
-        val summaryTextCombined = summaryLines.joinToString("\n")
-        val summaryHeight = StaticLayout.Builder.obtain(
-            summaryTextCombined, 0, summaryTextCombined.length, bodyTp, (CONTENT_WIDTH - 24)
-        ).setLineSpacing(4f, 1.0f).setIncludePad(false).build().height.toFloat()
+        textPaint.textSize = 8.8f
+        textPaint.typeface = normalType
+        val summaryWrapWidth = CONTENT_WIDTH - 24f
+        val lineHeights = summaryRows.map { measureWrappedHeight(it, summaryWrapWidth, textPaint) }
+        val summaryBoxH = 26f + lineHeights.sum() + (summaryRows.size * 5f) + 6f
 
-        val boxHeight = 32f + summaryHeight + 12f
-        fillPaint.color = Color.rgb(248, 250, 249)
-        canvas.drawRoundRect(LEFT_MARGIN, yPos, RIGHT_EDGE, yPos + boxHeight, 8f, 8f, fillPaint)
-        canvas.drawRoundRect(LEFT_MARGIN, yPos, RIGHT_EDGE, yPos + boxHeight, 8f, 8f, strokePaint)
+        paint.color = Color.rgb(248, 250, 249)
+        canvas.drawRoundRect(LEFT_MARGIN, yPos, RIGHT_MARGIN, yPos + summaryBoxH, 8f, 8f, paint)
+        paint.style = Paint.Style.STROKE
+        paint.color = Color.rgb(214, 224, 218)
+        paint.strokeWidth = 1f
+        canvas.drawRoundRect(LEFT_MARGIN, yPos, RIGHT_MARGIN, yPos + summaryBoxH, 8f, 8f, paint)
+        paint.style = Paint.Style.FILL
 
-        val boxHdrPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.rgb(13, 104, 59)
-            textSize = 9.5f
-            typeface = boldType
-        }
-        canvas.drawText("1. COMPLETE ACCOUNT SUMMARY", 48f, yPos + 18f, boxHdrPaint)
-        drawWrappedText(canvas, summaryTextCombined, 48f, yPos + 28f, CONTENT_WIDTH - 24, bodyTp)
+        textPaint.color = Color.rgb(13, 104, 59)
+        textPaint.textSize = 9.5f
+        textPaint.typeface = boldType
+        drawWrapped(canvas, "COMPLETE ACCOUNT BREAKDOWN", 44f, yPos + 9f, summaryWrapWidth, textPaint)
 
-        // Section 2: Highlighted FINAL SETTLEMENT BOX (Money + Rice Pots)
-        yPos += boxHeight + 10f
-        fillPaint.color = Color.rgb(254, 249, 195)
-        canvas.drawRoundRect(LEFT_MARGIN, yPos, RIGHT_EDGE, yPos + 54f, 8f, 8f, fillPaint)
-        val amberBorder = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE
-            color = Color.rgb(217, 119, 6)
-            strokeWidth = 1.4f
+        var sumY = yPos + 25f
+        textPaint.color = Color.rgb(40, 46, 42)
+        textPaint.textSize = 8.8f
+        textPaint.typeface = normalType
+        summaryRows.forEach { row ->
+            val h = drawWrapped(canvas, row, 44f, sumY, summaryWrapWidth, textPaint)
+            sumY += h + 5f
         }
-        canvas.drawRoundRect(LEFT_MARGIN, yPos, RIGHT_EDGE, yPos + 54f, 8f, 8f, amberBorder)
 
-        val finalTitlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.rgb(146, 64, 14)
-            textSize = 9.5f
-            typeface = boldType
-        }
-        canvas.drawText("2. FINAL SETTLEMENT RESULT (MONEY & RICE POTS)", 48f, yPos + 17f, finalTitlePaint)
+        // Daily Log Section Title
+        yPos += summaryBoxH + 16f
+        textPaint.color = Color.rgb(20, 30, 24)
+        textPaint.textSize = 10.5f
+        textPaint.typeface = boldType
+        yPos += drawWrapped(
+            canvas,
+            "DAY-BY-DAY SERIAL MEAL & COST LOG (${statement.dailyLines.size} DAYS)",
+            LEFT_MARGIN,
+            yPos,
+            CONTENT_WIDTH,
+            textPaint
+        ) + 6f
 
-        val finalLinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            textSize = 9.5f
-            typeface = boldType
-        }
-        finalLinePaint.color = if (statement.netBalance >= 0) Color.rgb(21, 128, 61) else Color.rgb(185, 28, 28)
-        val cashFinalStr = when {
-            statement.netBalance > 0.009 -> String.format(Locale.US, "Cash: GET BACK (Refund) +Tk %.1f from Mess Manager", statement.netBalance)
-            statement.netBalance < -0.009 -> String.format(Locale.US, "Cash: PAY MANAGER (Due) Tk %.1f", -statement.netBalance)
-            else -> "Cash: Settled (Tk 0.0)"
-        }
-        canvas.drawText("• $cashFinalStr", 48f, yPos + 32f, finalLinePaint)
+        yPos = drawDailyTableHeader(canvas, yPos)
 
-        finalLinePaint.color = if (statement.remainingPots >= 0) Color.rgb(3, 105, 161) else Color.rgb(180, 83, 9)
-        val riceFinalStr = when {
-            statement.remainingPots > 0.009 -> String.format(Locale.US, "Rice: GET BACK (Refund) +%.1f pots from Mess Manager", statement.remainingPots)
-            statement.remainingPots < -0.009 -> String.format(Locale.US, "Rice: GIVE MANAGER (Deficit) %.1f pots", abs(statement.remainingPots))
-            else -> "Rice: Settled (0.0 pots)"
-        }
-        canvas.drawText("• $riceFinalStr", 48f, yPos + 46f, finalLinePaint)
-
-        // Section 3: Day-by-Day Meal & Cost Log (Serialized)
-        yPos += 72f
-        val secHdrPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.rgb(15, 23, 42)
-            textSize = 10.5f
-            typeface = boldType
-        }
-        canvas.drawText("3. DAY-BY-DAY MEAL LOG (${statement.dailyLines.size} DAYS)", LEFT_MARGIN, yPos, secHdrPaint)
-        yPos += 8f
-        drawDailyTableHeader(canvas, yPos)
-        yPos += 22f
-
-        val dLeft = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.rgb(30, 41, 59)
-            textSize = 8.5f
-            typeface = normalType
-        }
-        val dRight = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.rgb(30, 41, 59)
-            textSize = 8.5f
-            typeface = normalType
-            textAlign = Paint.Align.RIGHT
+        val rowBorderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(226, 232, 240)
+            strokeWidth = 0.6f
         }
 
         if (statement.dailyLines.isEmpty()) {
-            canvas.drawText("No daily meal entries recorded yet.", 44f, yPos + 18f, dLeft)
+            textPaint.color = Color.GRAY
+            textPaint.textSize = 9.2f
+            textPaint.typeface = normalType
+            drawWrapped(canvas, "No daily meal entries recorded yet.", 44f, yPos + 10f, CONTENT_WIDTH - 24f, textPaint)
             yPos += 28f
         } else {
             statement.dailyLines.forEachIndexed { idx, line ->
-                if (yPos + 20f > FOOTER_LIMIT_Y) {
-                    drawFooter(canvas, messName, "Personal Statement (${statement.member.name})", generatedAt, pageNumber)
+                textPaint.textSize = 8.6f
+                textPaint.typeface = boldType
+                val tagH = measureWrappedHeight(line.mealTypeTag, 70f, textPaint)
+                val dateH = measureWrappedHeight(line.date, 88f, textPaint)
+                val rowHeight = maxOf(20f, maxOf(tagH, dateH) + 8f)
+                if (yPos + rowHeight > MAX_CONTENT_Y) {
+                    drawFooter(canvas, messName, generatedAt, pageNumber, normalType)
                     document.finishPage(page)
 
                     pageNumber += 1
                     page = document.startPage(PdfDocument.PageInfo.Builder(PAGE_WIDTH, PAGE_HEIGHT, pageNumber).create())
                     canvas = page.canvas
 
-                    val contPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                        color = Color.rgb(13, 104, 59)
-                        textSize = 10.5f
-                        typeface = boldType
-                    }
-                    canvas.drawText("${statement.member.name} — Daily Meal Log (Continued)", LEFT_MARGIN, 38f, contPaint)
-                    yPos = 48f
-                    drawDailyTableHeader(canvas, yPos)
-                    yPos += 22f
+                    textPaint.color = Color.rgb(13, 104, 59)
+                    textPaint.textSize = 10.5f
+                    textPaint.typeface = boldType
+                    drawWrapped(
+                        canvas,
+                        "${statement.member.name} — Daily Meal History (Continued)",
+                        LEFT_MARGIN,
+                        28f,
+                        CONTENT_WIDTH,
+                        textPaint
+                    )
+                    yPos = drawDailyTableHeader(canvas, 46f)
                 }
 
                 if (idx % 2 == 1) {
-                    fillPaint.color = Color.rgb(248, 250, 252)
-                    canvas.drawRect(LEFT_MARGIN, yPos, RIGHT_EDGE, yPos + 20f, fillPaint)
+                    paint.color = Color.rgb(246, 249, 247)
+                    canvas.drawRect(LEFT_MARGIN, yPos, RIGHT_MARGIN, yPos + rowHeight, paint)
                 }
-                canvas.drawRect(LEFT_MARGIN, yPos, RIGHT_EDGE, yPos + 20f, strokePaint)
 
-                canvas.drawText("${idx + 1}.", 42f, yPos + 13.5f, dLeft)
-                canvas.drawText(line.date, 74f, yPos + 13.5f, dLeft)
-                canvas.drawText(String.format(Locale.US, "%.1f", line.breakfast), 220f, yPos + 13.5f, dRight)
-                canvas.drawText(String.format(Locale.US, "%.1f", line.lunch), 282f, yPos + 13.5f, dRight)
-                canvas.drawText(String.format(Locale.US, "%.1f", line.dinner), 344f, yPos + 13.5f, dRight)
-                canvas.drawText(String.format(Locale.US, "%.1f", line.totalMeals), 404f, yPos + 13.5f, dRight)
+                val cellY = yPos + 5f
+                textPaint.textSize = 8.6f
+                textPaint.typeface = boldType
+                textPaint.color = Color.rgb(71, 85, 105)
+                drawWrapped(canvas, "${idx + 1}", 38f, cellY, 26f, textPaint)
 
-                val tagPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    textSize = 8.5f
-                    typeface = boldType
-                    color = when (line.mealTypeTag) {
-                        "Full" -> Color.rgb(13, 104, 59)
-                        "Half" -> Color.rgb(37, 99, 235)
-                        "B-Only" -> Color.rgb(180, 83, 9)
-                        else -> Color.GRAY
-                    }
+                textPaint.typeface = normalType
+                textPaint.color = Color.rgb(30, 30, 30)
+                drawWrapped(canvas, line.date, 68f, cellY, 88f, textPaint)
+                drawWrapped(canvas, String.format(Locale.US, "%.1f", line.breakfast), 166f, cellY, 46f, textPaint)
+                drawWrapped(canvas, String.format(Locale.US, "%.1f", line.lunch), 228f, cellY, 42f, textPaint)
+                drawWrapped(canvas, String.format(Locale.US, "%.1f", line.dinner), 282f, cellY, 42f, textPaint)
+                drawWrapped(canvas, String.format(Locale.US, "%.1f", line.totalMeals), 338f, cellY, 42f, textPaint)
+
+                textPaint.color = when (line.mealTypeTag) {
+                    "Full" -> Color.rgb(13, 104, 59)
+                    "Half" -> Color.rgb(37, 99, 235)
+                    "B-Only" -> Color.rgb(180, 83, 9)
+                    else -> Color.GRAY
                 }
-                canvas.drawText(line.mealTypeTag, 442f, yPos + 13.5f, tagPaint)
+                textPaint.typeface = boldType
+                drawWrapped(canvas, line.mealTypeTag, 388f, cellY, 70f, textPaint)
 
-                dRight.typeface = boldType
-                canvas.drawText(String.format(Locale.US, "Tk %.1f", line.dayCost), 552f, yPos + 13.5f, dRight)
-                dRight.typeface = normalType
+                textPaint.color = Color.rgb(20, 30, 24)
+                drawWrapped(canvas, String.format(Locale.US, "Tk %.1f", line.dayCost), 466f, cellY, 90f, textPaint)
 
-                yPos += 20f
+                yPos += rowHeight
+                canvas.drawLine(LEFT_MARGIN, yPos, RIGHT_MARGIN, yPos, rowBorderPaint)
             }
-
-            // Daily Table Totals Footer Row
-            if (yPos + 22f > FOOTER_LIMIT_Y) {
-                drawFooter(canvas, messName, "Personal Statement (${statement.member.name})", generatedAt, pageNumber)
-                document.finishPage(page)
-                pageNumber += 1
-                page = document.startPage(PdfDocument.PageInfo.Builder(PAGE_WIDTH, PAGE_HEIGHT, pageNumber).create())
-                canvas = page.canvas
-                yPos = 44f
-            }
-            fillPaint.color = Color.rgb(236, 253, 245)
-            canvas.drawRect(LEFT_MARGIN, yPos, RIGHT_EDGE, yPos + 22f, fillPaint)
-            canvas.drawRect(LEFT_MARGIN, yPos, RIGHT_EDGE, yPos + 22f, strokePaint)
-
-            val totLeft = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.rgb(6, 95, 70)
-                textSize = 8.5f
-                typeface = boldType
-            }
-            val totRight = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.rgb(6, 95, 70)
-                textSize = 8.5f
-                typeface = boldType
-                textAlign = Paint.Align.RIGHT
-            }
-            canvas.drawText("TOTAL", 74f, yPos + 14.5f, totLeft)
-            canvas.drawText(String.format(Locale.US, "%.1f", statement.totalBreakfast), 220f, yPos + 14.5f, totRight)
-            canvas.drawText(String.format(Locale.US, "%.1f", statement.totalLunch), 282f, yPos + 14.5f, totRight)
-            canvas.drawText(String.format(Locale.US, "%.1f", statement.totalDinner), 344f, yPos + 14.5f, totRight)
-            canvas.drawText(String.format(Locale.US, "%.1f", statement.totalMeals), 404f, yPos + 14.5f, totRight)
-            canvas.drawText(String.format(Locale.US, "Tk %.1f", statement.mealCost), 552f, yPos + 14.5f, totRight)
-            yPos += 22f
         }
 
-        // Section 4: Utilities Included (Serialized)
+        // Utility Itemized List (Serial Numbered, Wrapped, Multi-Page Safe)
         if (statement.utilities.isNotEmpty()) {
-            yPos += 18f
-            if (yPos + 46f > FOOTER_LIMIT_Y) {
-                drawFooter(canvas, messName, "Personal Statement (${statement.member.name})", generatedAt, pageNumber)
+            yPos += 14f
+            if (yPos + 36f > MAX_CONTENT_Y) {
+                drawFooter(canvas, messName, generatedAt, pageNumber, normalType)
                 document.finishPage(page)
 
                 pageNumber += 1
                 page = document.startPage(PdfDocument.PageInfo.Builder(PAGE_WIDTH, PAGE_HEIGHT, pageNumber).create())
                 canvas = page.canvas
-                yPos = 44f
+                yPos = 32f
             }
 
-            canvas.drawText("4. SHARED UTILITIES INCLUDED (Member Share: Tk ${String.format(Locale.US, "%.1f", statement.utilityShare)})", LEFT_MARGIN, yPos, secHdrPaint)
-            yPos += 12f
+            textPaint.color = Color.rgb(13, 104, 59)
+            textPaint.textSize = 9.8f
+            textPaint.typeface = boldType
+            yPos += drawWrapped(
+                canvas,
+                "SHARED UTILITIES INCLUDED (${statement.utilities.size})",
+                LEFT_MARGIN,
+                yPos,
+                CONTENT_WIDTH,
+                textPaint
+            ) + 6f
 
             statement.utilities.forEachIndexed { idx, u ->
-                if (yPos + 18f > FOOTER_LIMIT_Y) {
-                    drawFooter(canvas, messName, "Personal Statement (${statement.member.name})", generatedAt, pageNumber)
+                val utilLine = "${idx + 1}. [${u.month}] ${u.title} (${u.category}) — Tk ${String.format(Locale.US, "%.1f", u.amount)}"
+                textPaint.textSize = 8.5f
+                textPaint.typeface = normalType
+                val lineH = measureWrappedHeight(utilLine, CONTENT_WIDTH - 12f, textPaint) + 5f
+
+                if (yPos + lineH > MAX_CONTENT_Y) {
+                    drawFooter(canvas, messName, generatedAt, pageNumber, normalType)
                     document.finishPage(page)
+
                     pageNumber += 1
                     page = document.startPage(PdfDocument.PageInfo.Builder(PAGE_WIDTH, PAGE_HEIGHT, pageNumber).create())
                     canvas = page.canvas
-                    yPos = 44f
+                    yPos = 32f
                 }
-                val uLine = "${idx + 1}. [${u.month}] ${u.title} (${u.category}) — Total: Tk ${String.format(Locale.US, "%.1f", u.amount)}"
-                val drawnH = drawWrappedText(canvas, uLine, LEFT_MARGIN + 6f, yPos, CONTENT_WIDTH - 12, bodyTp)
-                yPos += drawnH + 4f
+
+                textPaint.color = Color.rgb(55, 65, 81)
+                yPos += drawWrapped(canvas, utilLine, LEFT_MARGIN + 6f, yPos, CONTENT_WIDTH - 12f, textPaint) + 4f
             }
         }
 
-        drawFooter(canvas, messName, "Personal Statement (${statement.member.name})", generatedAt, pageNumber)
+        drawFooter(canvas, messName, generatedAt, pageNumber, normalType)
         document.finishPage(page)
 
-        FileOutputStream(pdfFile).use { out ->
-            document.writeTo(out)
-        }
+        FileOutputStream(pdfFile).use { out -> document.writeTo(out) }
         document.close()
-
         return pdfFile
     }
 

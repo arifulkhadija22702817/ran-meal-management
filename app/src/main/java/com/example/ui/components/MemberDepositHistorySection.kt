@@ -142,9 +142,9 @@ fun MemberDepositHistorySection(
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
                         text = if (language == Language.BENGALI)
-                            "এই সাইকেলে এখনও কোনো জমার ইতিহাস নেই।"
+                            "কোনো জমার ইতিহাস নেই।"
                         else
-                            "No deposit history recorded in this cycle yet.",
+                            "No deposit history yet.",
                         style = MaterialTheme.typography.bodySmall,
                         fontSize = 11.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant

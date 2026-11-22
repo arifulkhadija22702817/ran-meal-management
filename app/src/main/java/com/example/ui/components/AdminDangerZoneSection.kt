@@ -207,16 +207,16 @@ fun AdminDangerZoneSection(
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
                         text = if (language == Language.ENGLISH)
-                            "Warning: This will reset daily meals, bazaar expenses, utilities, and egg logs for a fresh cycle, and set member cash & rice deposits to 0."
+                            "Resets meals, bazaar, utilities, and sets member cash & rice deposits to 0."
                         else
-                            "সতর্কতা: এই অপারেশনের মাধ্যমে বর্তমান মেসের সকল মিল শিট, বাজার খরচ, ইউটিলিটি বিল এবং ডিমের রেকর্ড নতুন সাইকেলের জন্য রিসেট হবে। সদস্যদের চাউল ও টাকা জমা শূন্য (০) করা হবে।",
+                            "সকল মিল, বাজার, ইউটিলিটি ও সদস্যদের টাকা-চাউল জমা শূন্য (০) হয়ে নতুন সাইকেল শুরু হবে।",
                         style = MaterialTheme.typography.bodyMedium
                     )
                     Text(
                         text = if (language == Language.ENGLISH)
-                            "✓ Every record (members, meals, bazaar, utilities, eggs, and deposit history) will be automatically saved in the cloud database before resetting, and can be restored anytime."
+                            "✓ Full cloud auto-backup is saved before reset and can be restored anytime."
                         else
-                            "✓ রিসেট হওয়ার আগেই মেসের সকল তথ্য (সদস্য, মিল, বাজার, ইউটিলিটি, ডিম ও জমা হিস্ট্রি) স্বয়ংক্রিয়ভাবে ডাটাবেজে ব্যাকআপ সেভ হবে, যা দিয়ে যেকোনো সময় রিস্টোর করতে পারবেন।",
+                            "✓ রিসেটের আগে সব তথ্য অটোমেটিক ক্লাউডে ব্যাকআপ সেভ থাকবে, যা রিস্টোর করা যাবে।",
                         style = MaterialTheme.typography.bodyMedium,
                         color = PositiveGreen,
                         fontWeight = FontWeight.SemiBold
@@ -491,9 +491,9 @@ fun AdminDangerZoneSection(
             text = {
                 Text(
                     text = if (language == Language.ENGLISH)
-                        "Are you sure you want to restore '${target.label}'? This will replace current mess data with the records from this backup snapshot."
+                        "Restore '${target.label}'? Current data will be replaced."
                     else
-                        "আপনি কি নিশ্চিতভাবে '${target.label}' ব্যাকআপটি বর্তমান মেস সিস্টেমে রিস্টোর করতে চান? এটি মেসের সকল তথ্যকে এই ব্যাকআপের অবস্থায় ফিরিয়ে আনবে।"
+                        "'${target.label}' রিস্টোর করবেন? বর্তমান ডাটা পরিবর্তন হয়ে যাবে।"
                 )
             },
             confirmButton = {
@@ -539,9 +539,9 @@ fun AdminDangerZoneSection(
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
                         text = if (language == Language.ENGLISH)
-                            "Save a complete snapshot of current members, meals, expenses, utilities, and deposit histories into the cloud database."
+                            "Save a cloud snapshot of all current mess records."
                         else
-                            "বর্তমান মেসের সকল সদস্য, মিল, বাজার খরচ, ইউটিলিটি এবং জমার ইতিহাসের একটি নিরাপদ ক্লাউড স্ন্যাপশট ব্যাকআপ রাখুন।"
+                            "বর্তমান মেসের সব তথ্যের একটি ক্লাউড ব্যাকআপ সেভ করুন।"
                     )
                     OutlinedTextField(
                         value = manualBackupLabelInput,

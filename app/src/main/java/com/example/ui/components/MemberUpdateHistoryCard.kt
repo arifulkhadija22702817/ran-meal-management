@@ -148,10 +148,7 @@ fun MemberUpdateHistoryCard(
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = if (isBengali)
-                                "মোট ${filteredLogs.size}টি রেকর্ড • কার ডাটা কবে ও কখন আপডেট হয়েছে"
-                            else
-                                "${filteredLogs.size} records • Who was updated & when",
+                            text = if (isBengali) "${filteredLogs.size}টি রেকর্ড" else "${filteredLogs.size} records",
                             style = MaterialTheme.typography.bodySmall,
                             fontSize = 11.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -221,9 +218,9 @@ fun MemberUpdateHistoryCard(
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
                                 text = if (isBengali)
-                                    "🔒 স্থায়ী হিস্ট্রি: অ্যাডমিন যেকোনো সদস্যের ডাটা আপডেট করলে সদস্যের নাম, তারিখ ও সময়সহ এখানে সেভ থাকে। এটি কেউ মুছতে পারেন না।"
+                                    "🔒 স্থায়ী হিস্ট্রি (নাম ও সময়সহ সেভ — ডিলিটযোগ্য নয়)"
                                 else
-                                    "🔒 Immutable Log: Every update is saved permanently with member name, date & time.",
+                                    "🔒 Immutable log (saved with name & time)",
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Medium,
                                 color = if (isDark) Color(0xFFA7F3D0) else Color(0xFF065F46)

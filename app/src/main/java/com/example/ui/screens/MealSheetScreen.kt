@@ -1056,9 +1056,9 @@ fun MealSheetScreen(
             text = {
                 Text(
                     text = if (language == Language.BENGALI)
-                        "অ্যাডমিন ডাটা আপডেট করার পর ২৪ ঘণ্টা অতিক্রান্ত হয়ে গেছে। দুর্নীতি রোধ ও নিরপেক্ষ হিসাবের স্বার্থে এই দিনের ডাটা স্বয়ংক্রিয়ভাবে ব্লক করা হয়েছে। এটি আর পরিবর্তন করা যাবে না।"
+                        "২৪ ঘণ্টা অতিক্রান্ত হওয়ায় এই দিনের মিল ডাটা অটো-লক হয়েছে। এটি আর পরিবর্তন করা যাবে না।"
                     else
-                        "24 hours have passed since this day's data was updated. For anti-corruption transparency, it is auto-blocked and cannot be modified.",
+                        "24 hours have passed. This day's meal data is locked and cannot be edited.",
                     style = MaterialTheme.typography.bodyMedium
                 )
             },
@@ -1101,9 +1101,9 @@ fun MealSheetScreen(
             text = {
                 Text(
                     text = if (language == Language.BENGALI)
-                        "আপনি বর্তমানে মেম্বার/ইউজার মোডে আছেন। মেসের মিল চালু বা বন্ধ করা কিংবা সকাল, দুপুর বা রাতের মিল পরিবর্তন করার ক্ষমতা শুধুমাত্র মেস ম্যানেজারের (অ্যাডমিন) রয়েছে। সাধারণ সদস্যরা শুধুমাত্র তথ্য দেখতে পারবেন।"
+                        "আপনি বর্তমানে সদস্য মোডে আছেন। শুধুমাত্র অ্যাডমিন মিল পরিবর্তন করতে পারবেন।"
                     else
-                        "You are currently viewing as a member. Only the Mess Manager (Admin) has permission to turn on/off meals or change meal counts. Members have read-only access.",
+                        "You are in member view. Only the Admin can edit meal entries.",
                     style = MaterialTheme.typography.bodyMedium
                 )
             },

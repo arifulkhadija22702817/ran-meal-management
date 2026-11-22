@@ -16,9 +16,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
@@ -35,6 +39,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -50,9 +55,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import com.example.data.model.BazaarDuty
 import com.example.data.model.Expense
 import com.example.data.model.Member
@@ -79,8 +81,14 @@ fun BazaarScreen(
     var showLockedDialog by remember { mutableStateOf(false) }
     var lockedDialogMessage by remember { mutableStateOf("") }
 
-    val monthExpenses = expenses.filter { it.date.startsWith(currentMonth) }
-    val totalMonthBazaar = monthExpenses.sumOf { it.amount }
+    val monthExpenses = remember(expenses, currentMonth) {
+        expenses.filter { it.date.startsWith(currentMonth) }
+            .sortedByDescending { it.date }
+    }
+    val totalMonthBazaar = remember(monthExpenses) {
+        monthExpenses.sumOf { it.amount }
+    }
+    val isBengali = language == Language.BENGALI
 
     Scaffold(
         floatingActionButton = {
@@ -89,9 +97,12 @@ fun BazaarScreen(
                     onClick = { showAddDialog = true },
                     containerColor = EmeraldPrimary,
                     contentColor = Color.White,
-                    modifier = Modifier.testTag("add_bazaar_fab")
+                    modifier = Modifier.testTag("add_expense_fab")
                 ) {
-                    Icon(imageVector = Icons.Default.Add, contentDescription = "Add Bazaar Item")
+                    Icon(
+                        imageVector = Icons.Default.Add,
+                        contentDescription = if (isBengali) "নতুন বাজার খরচ যোগ করুন" else "Add Bazaar Expense"
+                    )
                 }
             }
         }
@@ -108,7 +119,9 @@ fun BazaarScreen(
             item {
                 Card(
                     shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.cardColors(containerColor = EmeraldPrimary.copy(alpha = 0.12f))
+                    colors = CardDefaults.cardColors(containerColor = EmeraldPrimary.copy(alpha = 0.12f)),
+                    border = BorderStroke(1.2.dp, EmeraldPrimary.copy(alpha = 0.45f)),
+                    modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(
                         modifier = Modifier
@@ -119,9 +132,9 @@ fun BazaarScreen(
                     ) {
                         Column {
                             Text(
-                                text = if (language == Language.ENGLISH) "Total Bazaar Expenditure" else "চলতি মাসের মোট বাজার খরচ",
+                                text = if (isBengali) "চলতি মাসের মোট বাজার খরচ" else "Total Bazaar Expenditure",
                                 style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
+                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f)
                             )
                             Spacer(modifier = Modifier.height(2.dp))
                             Text(
@@ -151,11 +164,29 @@ fun BazaarScreen(
 
             // Section Header
             item {
-                Text(
-                    text = if (language == Language.ENGLISH) "Bazaar Purchases ($currentMonth)" else "বাজার ক্রয়ের বিবরণী ($currentMonth)",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = if (isBengali) "বাজার খরচের তালিকা ($currentMonth)" else "Bazaar Expenses ($currentMonth)",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = EmeraldPrimary.copy(alpha = 0.12f)
+                    ) {
+                        Text(
+                            text = "${monthExpenses.size}",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = EmeraldPrimary,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                        )
+                    }
+                }
             }
 
             if (monthExpenses.isEmpty()) {
@@ -167,104 +198,125 @@ fun BazaarScreen(
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            text = if (language == Language.ENGLISH) "No bazaar expenses recorded this month." else "এই মাসে এখনও কোনো বাজার খরচ তোলা হয়নি।",
-                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
+                            text = if (isBengali) "এই মাসে কোনো বাজার খরচ যোগ করা হয়নি।" else "No bazaar expenses yet.",
+                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f)
                         )
                     }
                 }
-            }
+            } else {
+                itemsIndexed(monthExpenses, key = { idx, exp -> "${exp.id}_$idx" }) { index, expense ->
+                    val serial = index + 1
+                    val payer = members.firstOrNull { it.id == expense.payerMemberId }?.name ?: "Mess Pool"
+                    val isLocked = AntiCorruptionPolicy.isExpenseLocked(expense)
 
-            // List of Expenses
-            items(monthExpenses) { expense ->
-                val payer = members.firstOrNull { it.id == expense.payerMemberId }?.name ?: "Mess Pool"
-                val isLocked = AntiCorruptionPolicy.isExpenseLocked(expense)
-
-                Card(
-                    shape = RoundedCornerShape(14.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
+                    Card(
+                        shape = RoundedCornerShape(14.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(
-                                    text = expense.title,
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.weight(1f)
+                            ) {
                                 Box(
                                     modifier = Modifier
-                                        .clip(RoundedCornerShape(4.dp))
-                                        .background(MaterialTheme.colorScheme.surfaceVariant)
-                                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                                        .size(28.dp)
+                                        .clip(CircleShape)
+                                        .background(EmeraldPrimary.copy(alpha = 0.14f)),
+                                    contentAlignment = Alignment.Center
                                 ) {
                                     Text(
-                                        text = expense.category,
-                                        fontSize = 9.sp,
-                                        fontWeight = FontWeight.SemiBold
+                                        text = "$serial",
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = EmeraldPrimary
                                     )
                                 }
-                                if (isLocked) {
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Box(
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(4.dp))
-                                            .background(Color(0xFFFEF2F2))
-                                            .padding(horizontal = 6.dp, vertical = 2.dp)
-                                    ) {
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
                                         Text(
-                                            text = if (language == Language.BENGALI) "🔒 ২৪ ঘণ্টা লক" else "🔒 24h Locked",
-                                            fontSize = 9.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = Color(0xFFDC2626)
+                                            text = expense.title,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.Bold
                                         )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(4.dp))
+                                                .background(MaterialTheme.colorScheme.surfaceVariant)
+                                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                                        ) {
+                                            Text(
+                                                text = expense.category,
+                                                fontSize = 9.sp,
+                                                fontWeight = FontWeight.SemiBold
+                                            )
+                                        }
+                                        if (isLocked) {
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Box(
+                                                modifier = Modifier
+                                                    .clip(RoundedCornerShape(4.dp))
+                                                    .background(Color(0xFFFEF2F2))
+                                                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                                            ) {
+                                                Text(
+                                                    text = if (isBengali) "🔒 লক" else "🔒 Locked",
+                                                    fontSize = 9.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = Color(0xFFDC2626)
+                                                )
+                                            }
+                                        }
                                     }
+                                    Spacer(modifier = Modifier.height(2.dp))
+                                    Text(
+                                        text = "${expense.date} • ${if (isBengali) "বাজারকারী:" else "By:"} $payer",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
+                                    )
                                 }
                             }
-                            Spacer(modifier = Modifier.height(3.dp))
-                            Text(
-                                text = "${expense.date} • ${if (language == Language.ENGLISH) "Shopped by:" else "বাজার করেছেন:"} $payer",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
-                            )
-                        }
 
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                text = String.format(Locale.US, "৳ %.0f", expense.amount),
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.ExtraBold,
-                                color = EmeraldPrimary
-                            )
-                            if (isAdmin) {
-                                Spacer(modifier = Modifier.width(8.dp))
-                                IconButton(
-                                    onClick = {
-                                        if (isLocked) {
-                                            lockedDialogMessage = if (language == Language.BENGALI)
-                                                "এই বাজার খরচটি (${expense.title} - ৳${expense.amount.toInt()}) আপডেট করার পর ২৪ ঘণ্টা পার হয়ে গেছে। দুর্নীতি রোধের স্বার্থে ২৪ ঘণ্টা পর রেকর্ডটি স্বয়ংক্রিয়ভাবে ব্লক করা হয়েছে। এটি আর মোছা যাবে না।"
-                                            else
-                                                "This bazaar expense (${expense.title}) was updated over 24 hours ago. For anti-corruption protection, it is auto-blocked and cannot be deleted."
-                                            showLockedDialog = true
-                                        } else {
-                                            expenseToDelete = expense
-                                        }
-                                    },
-                                    modifier = Modifier.size(30.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = if (isLocked) Icons.Default.Lock else Icons.Default.Delete,
-                                        contentDescription = if (isLocked) "Locked Expense" else "Delete",
-                                        tint = if (isLocked) Color.Gray else MaterialTheme.colorScheme.error,
-                                        modifier = Modifier.size(18.dp)
-                                    )
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    text = String.format(Locale.US, "৳ %.0f", expense.amount),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = EmeraldPrimary
+                                )
+                                if (isAdmin) {
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    IconButton(
+                                        onClick = {
+                                            if (isLocked) {
+                                                lockedDialogMessage = if (isBengali)
+                                                    "২৪ ঘণ্টা পার হওয়ায় '${expense.title}' (৳${expense.amount.toInt()}) লক করা হয়েছে। এটি আর মোছা যাবে না।"
+                                                else
+                                                    "'${expense.title}' is over 24h old and locked."
+                                                showLockedDialog = true
+                                            } else {
+                                                expenseToDelete = expense
+                                            }
+                                        },
+                                        modifier = Modifier.size(48.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = if (isLocked) Icons.Default.Lock else Icons.Default.Delete,
+                                            contentDescription = if (isLocked) "Locked Expense" else "Delete Expense",
+                                            tint = if (isLocked) Color.Gray else MaterialTheme.colorScheme.error,
+                                            modifier = Modifier.size(19.dp)
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -274,7 +326,6 @@ fun BazaarScreen(
         }
     }
 
-    // Add Expense Dialog
     if (showAddDialog) {
         AddExpenseDialog(
             members = members,
@@ -288,17 +339,16 @@ fun BazaarScreen(
         )
     }
 
-    // Delete Expense Confirmation
     if (expenseToDelete != null) {
         AlertDialog(
             onDismissRequest = { expenseToDelete = null },
-            title = { Text(if (language == Language.ENGLISH) "Delete Bazaar Entry" else "বাজার খরচ মুছুন") },
+            title = { Text(if (isBengali) "বাজার খরচ মুছুন" else "Delete Bazaar Entry") },
             text = {
                 Text(
-                    if (language == Language.ENGLISH)
-                        "Are you sure you want to delete '${expenseToDelete!!.title}'?"
+                    if (isBengali)
+                        "'${expenseToDelete!!.title}' মুছে ফেলবেন?"
                     else
-                        "আপনি কি নিশ্চিত যে '${expenseToDelete!!.title}' মুছে ফেলবেন?"
+                        "Delete '${expenseToDelete!!.title}'?"
                 )
             },
             confirmButton = {
@@ -313,21 +363,17 @@ fun BazaarScreen(
                     ),
                     border = BorderStroke(1.dp, Color(0xFFFCA5A5))
                 ) {
-                    Text(
-                        text = if (language == Language.ENGLISH) "Delete" else "মুছুন",
-                        fontWeight = FontWeight.Bold
-                    )
+                    Text(if (isBengali) "মুছুন" else "Delete", fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { expenseToDelete = null }) {
-                    Text(if (language == Language.ENGLISH) "Cancel" else "বাতিল")
+                    Text(if (isBengali) "বাতিল" else "Cancel")
                 }
             }
         )
     }
 
-    // Anti-Corruption 24h Lock Dialog
     if (showLockedDialog) {
         AlertDialog(
             onDismissRequest = { showLockedDialog = false },
@@ -341,16 +387,11 @@ fun BazaarScreen(
             },
             title = {
                 Text(
-                    text = if (language == Language.BENGALI) "🔒 ২৪ ঘণ্টা অ্যান্টি-করাপশন লক" else "🔒 24-Hour Anti-Corruption Lock",
+                    text = if (isBengali) "🔒 ২৪ ঘণ্টা লক" else "🔒 24-Hour Lock",
                     fontWeight = FontWeight.Bold
                 )
             },
-            text = {
-                Text(
-                    text = lockedDialogMessage,
-                    style = MaterialTheme.typography.bodyMedium
-                )
-            },
+            text = { Text(text = lockedDialogMessage, style = MaterialTheme.typography.bodyMedium) },
             confirmButton = {
                 Button(
                     onClick = { showLockedDialog = false },
@@ -360,10 +401,7 @@ fun BazaarScreen(
                     ),
                     border = BorderStroke(1.dp, Color(0xFF34D399))
                 ) {
-                    Text(
-                        text = if (language == Language.BENGALI) "বুঝেছি" else "Understood",
-                        fontWeight = FontWeight.Bold
-                    )
+                    Text(if (isBengali) "বুঝেছি" else "OK", fontWeight = FontWeight.Bold)
                 }
             }
         )
@@ -405,13 +443,13 @@ fun AddExpenseDialog(
                 OutlinedTextField(
                     value = title,
                     onValueChange = { title = it },
-                    label = { Text(if (language == Language.ENGLISH) "Items Description (e.g. Fish, Veg, Oil)" else "বাজারের বিবরণ (মাছ, মাংস, সবজি ইত্যাদি)") },
+                    label = { Text(if (language == Language.ENGLISH) "Items (Fish, Veg, Oil)" else "বাজারের বিবরণ (মাছ, সবজি ইত্যাদি)") },
                     modifier = Modifier.fillMaxWidth()
                 )
                 OutlinedTextField(
                     value = amount,
                     onValueChange = { amount = it },
-                    label = { Text(if (language == Language.ENGLISH) "Amount in ৳ (Taka)" else "খরচের পরিমাণ (৳)") },
+                    label = { Text(if (language == Language.ENGLISH) "Amount (৳)" else "খরচের পরিমাণ (৳)") },
                     modifier = Modifier.fillMaxWidth()
                 )
                 OutlinedTextField(
@@ -429,9 +467,9 @@ fun AddExpenseDialog(
                 if (members.isNotEmpty()) {
                     Text(
                         text = if (language == Language.ENGLISH)
-                            "Shopped By${if (scheduledShopper != null) " (Roster: ${scheduledShopper.memberName})" else ""}:"
+                            "Shopped By${if (scheduledShopper != null) " (${scheduledShopper.memberName})" else ""}:"
                         else
-                            "কে বাজার করেছেন${if (scheduledShopper != null) " (রোস্টার: ${scheduledShopper.memberName})" else ""}:",
+                            "বাজারকারী${if (scheduledShopper != null) " (${scheduledShopper.memberName})" else ""}:",
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.Bold
                     )
@@ -456,7 +494,6 @@ fun AddExpenseDialog(
                     }
                 }
 
-                // Category selector
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf("BAZAAR", "SPICES", "EXTRA").forEach { cat ->
                         val isSelected = (category == cat)
@@ -500,7 +537,7 @@ fun AddExpenseDialog(
                 border = BorderStroke(1.dp, Color(0xFF34D399))
             ) {
                 Text(
-                    text = if (language == Language.ENGLISH) "Save Expense" else "যুক্ত করুন",
+                    text = if (language == Language.ENGLISH) "Save" else "যুক্ত করুন",
                     fontWeight = FontWeight.Bold
                 )
             }
