@@ -121,6 +121,80 @@ object WhatsAppShareHelper {
     }
 
     /**
+     * Sends a polite, itemized WhatsApp notice to an individual member when their
+     * cash balance or rice pots have run out or gone negative.
+     */
+    fun shareDepletedBalanceNoticeToWhatsApp(
+        context: Context,
+        summary: MemberSummary,
+        messName: String = "Meal Management",
+        month: String = "",
+        isOutOfCash: Boolean,
+        isOutOfRice: Boolean,
+        customNote: String = ""
+    ) {
+        val member = summary.member
+        val normalizedPhone = normalizePhoneNumber(member.phone)
+
+        val alertHeadline = when {
+            isOutOfCash && isOutOfRice -> "⚠️ *টাকা ও চাউল দুটোই শেষ / কম রয়েছে*"
+            isOutOfCash -> "💵 *জমা টাকা শেষ / বকেয়া হয়েছে*"
+            else -> "🍚 *জমা চাউল (পট) শেষ হয়েছে*"
+        }
+
+        val cashStatusLine = when {
+            summary.netBalance < 0.0 ->
+                "• বর্তমান বকেয়া: *-৳${String.format(Locale.US, "%.0f", -summary.netBalance)}* (জমা: ৳${String.format(Locale.US, "%.0f", summary.cashDeposited)}, খরচ: ৳${String.format(Locale.US, "%.0f", summary.totalCost)})"
+            summary.netBalance == 0.0 || member.cashDeposits <= 0.0 ->
+                "• বর্তমান ব্যালেন্স: *৳0* (জমা: ৳${String.format(Locale.US, "%.0f", summary.cashDeposited)})"
+            else ->
+                "• বর্তমান ব্যালেন্স: +৳${String.format(Locale.US, "%.0f", summary.netBalance)} (পর্যাপ্ত)"
+        }
+
+        val riceStatusLine = when {
+            summary.remainingPots < 0.0 ->
+                "• চাউল ঘাটতি: *-${String.format(Locale.US, "%.1f", -summary.remainingPots)} পট* (জমা: ${String.format(Locale.US, "%.1f", member.potDeposits)}, খাওয়া: ${String.format(Locale.US, "%.1f", summary.totalPotsConsumed)} পট)"
+            summary.remainingPots == 0.0 || member.potDeposits <= 0.0 ->
+                "• অবশিষ্ট চাউল: *0.0 পট* (জমা: ${String.format(Locale.US, "%.1f", member.potDeposits)} পট)"
+            else ->
+                "• অবশিষ্ট চাউল: +${String.format(Locale.US, "%.1f", summary.remainingPots)} পট (পর্যাপ্ত)"
+        }
+
+        val requiredActionLine = when {
+            isOutOfCash && isOutOfRice ->
+                "অনুগ্রহ করে দ্রুত নতুন *টাকা ও চাউল* মেস ম্যানেজারের কাছে জমা দিন।"
+            isOutOfCash ->
+                "অনুগ্রহ করে দ্রুত নতুন *জমা টাকা* মেস ম্যানেজারের কাছে পরিশোধ/জমা দিন।"
+            else ->
+                "অনুগ্রহ করে দ্রুত নতুন *চাউল (পট)* মেস ম্যানেজারের কাছে জমা দিন।"
+        }
+
+        val trimmedNote = customNote.trim()
+        val customNoteBlock = if (trimmedNote.isNotBlank()) {
+            "\n📝 *ম্যানেজারের বার্তা:* $trimmedNote"
+        } else {
+            ""
+        }
+
+        val monthPart = if (month.isNotBlank()) " ($month)" else ""
+        val textMessage = """
+            🔔 *মেস ব্যালেন্স ও চাউল জমার নোটিশ$monthPart*
+            🏠 *মেস:* $messName
+            👤 *প্রিয় ${member.name},*
+            $alertHeadline
+            ━━━━━━━━━━━━━━━━━━━━━
+            $cashStatusLine
+            $riceStatusLine
+            ━━━━━━━━━━━━━━━━━━━━━
+            👉 $requiredActionLine$customNoteBlock
+
+            ধন্যবাদ — মেস ম্যানেজার
+        """.trimIndent()
+
+        openWhatsAppDirectOrChooser(context, normalizedPhone, textMessage, "বকেয়া নোটিশ পাঠান")
+    }
+
+    /**
      * Sends the DAILY mess & meal status directly to the Mess WhatsApp Group.
      */
     fun shareMessDailyStatusToGroup(

@@ -40,6 +40,7 @@ import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Search
@@ -93,8 +94,10 @@ import com.example.data.model.Member
 import com.example.data.model.Mess
 import com.example.data.model.MessBackup
 import com.example.data.model.MessNotice
+import com.example.data.model.MessSummary
 import com.example.ui.Language
 import com.example.ui.components.AdminDangerZoneSection
+import com.example.ui.components.AdminDepletedAlertsSection
 import com.example.ui.components.AdminManualMealRateCard
 import com.example.ui.components.AdminPrivateLoansCard
 import com.example.ui.components.BazaarRosterSection
@@ -109,6 +112,7 @@ import com.example.ui.theme.EmeraldPrimary
 import com.example.util.AdminPasswordValidator
 import com.example.util.AuditCategoryFilter
 import com.example.util.AuditLogHelper
+import com.example.util.DepletedMemberHelper
 import java.text.SimpleDateFormat
 import java.util.Locale
 
@@ -120,6 +124,7 @@ private enum class AdminWorkspaceTab(
 ) {
     HISTORY("আপডেট হিস্ট্রি", "Update Log", Icons.Default.History, "admin_tab_history"),
     RATES("হিসাব ও রেট", "Rates & Mode", Icons.Default.Tune, "admin_tab_rates"),
+    ALERTS("বকেয়া তাগাদা", "Due Alerts", Icons.Default.NotificationsActive, "admin_tab_alerts"),
     NOTICE_ROSTER("নোটিশ ও রোস্টার", "Notice & Roster", Icons.Default.Campaign, "admin_tab_notice_roster"),
     LOANS("টাকা ধার", "Loans", Icons.Default.AccountBalance, "admin_tab_loans"),
     MANAGE("ব্যবস্থাপনা", "Manage & Reset", Icons.Default.Settings, "admin_tab_manage")
@@ -135,6 +140,9 @@ fun AdminAuditScreen(
     backups: List<MessBackup> = emptyList(),
     notices: List<MessNotice> = emptyList(),
     bazaarDuties: List<BazaarDuty> = emptyList(),
+    summary: MessSummary? = null,
+    messName: String = mess?.name ?: "Meal Management",
+    currentMonth: String = "",
     isAdmin: Boolean,
     language: Language,
     onTransferManager: (newEmail: String, note: String, onDone: (Boolean) -> Unit) -> Unit = { _, _, _ -> },
@@ -154,7 +162,8 @@ fun AdminAuditScreen(
     onDeleteNotice: (String, String) -> Unit = { _, _ -> },
     onSaveBazaarDuty: (BazaarDuty, (Boolean, String) -> Unit) -> Unit = { _, onDone -> onDone(false, "") },
     onToggleBazaarDutyCompleted: (BazaarDuty, Boolean) -> Unit = { _, _ -> },
-    onDeleteBazaarDuty: (String, String) -> Unit = { _, _ -> }
+    onDeleteBazaarDuty: (String, String) -> Unit = { _, _ -> },
+    onUpdateMember: (Member) -> Unit = {}
 ) {
     val isDark = isSystemInDarkTheme()
     val isBengali = language == Language.BENGALI
@@ -192,6 +201,10 @@ fun AdminAuditScreen(
     val totalLoanDue = remember(loans) {
         loans.filter { it.status != LOAN_STATUS_PAID && it.remainingAmount > 0.0 }
             .sumOf { it.remainingAmount }
+    }
+
+    val depletedMembers = remember(summary) {
+        DepletedMemberHelper.findDepletedMembers(summary)
     }
 
     val listState = rememberLazyListState()
@@ -334,10 +347,17 @@ fun AdminAuditScreen(
                         val isSelected = selectedTab == tab
                         val activeBg = when (tab) {
                             AdminWorkspaceTab.RATES -> Color(0xFF2563EB)
+                            AdminWorkspaceTab.ALERTS -> Color(0xFFE11D48)
                             AdminWorkspaceTab.NOTICE_ROSTER -> Color(0xFFD97706)
                             AdminWorkspaceTab.LOANS -> Color(0xFF7C3AED)
                             AdminWorkspaceTab.MANAGE -> Color(0xFFDC2626)
                             AdminWorkspaceTab.HISTORY -> EmeraldPrimary
+                        }
+                        val baseLabel = if (isBengali) tab.bnLabel else tab.enLabel
+                        val tabLabel = if (tab == AdminWorkspaceTab.ALERTS && depletedMembers.isNotEmpty()) {
+                            "$baseLabel (${depletedMembers.size})"
+                        } else {
+                            baseLabel
                         }
                         Surface(
                             onClick = { selectedTab = tab },
@@ -365,7 +385,7 @@ fun AdminAuditScreen(
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
-                                    text = if (isBengali) tab.bnLabel else tab.enLabel,
+                                    text = tabLabel,
                                     fontSize = 12.sp,
                                     fontWeight = if (isSelected) FontWeight.ExtraBold else FontWeight.SemiBold,
                                     color = if (isSelected) Color.White else MaterialTheme.colorScheme.onSurface
@@ -571,6 +591,19 @@ fun AdminAuditScreen(
                         onSaveRates = onSaveMealRates
                     )
                 }
+            }
+        }
+
+        // TAB 1.2: DEPLETED CASH & RICE ALERTS (ADMIN ONLY)
+        if (isAdmin && selectedTab == AdminWorkspaceTab.ALERTS) {
+            item {
+                AdminDepletedAlertsSection(
+                    depletedMembers = depletedMembers,
+                    messName = messName,
+                    currentMonth = currentMonth,
+                    language = language,
+                    onUpdateMember = onUpdateMember
+                )
             }
         }
 

@@ -608,6 +608,9 @@ fun MainAppContent(
                             backups = backups,
                             notices = notices,
                             bazaarDuties = bazaarDuties,
+                            summary = summary,
+                            messName = mess?.name ?: "Meal Management",
+                            currentMonth = currentMonth,
                             isAdmin = isAdmin,
                             language = language,
                             onTransferManager = { newEmail, note, onDone ->
@@ -651,7 +654,8 @@ fun MainAppContent(
                             onDeleteNotice = { id, title -> viewModel.deleteNotice(id, title) },
                             onSaveBazaarDuty = { duty, onDone -> viewModel.saveBazaarDuty(duty, onDone) },
                             onToggleBazaarDutyCompleted = { duty, completed -> viewModel.toggleBazaarDutyCompleted(duty, completed) },
-                            onDeleteBazaarDuty = { id, label -> viewModel.deleteBazaarDuty(id, label) }
+                            onDeleteBazaarDuty = { id, label -> viewModel.deleteBazaarDuty(id, label) },
+                            onUpdateMember = { viewModel.saveMember(it) }
                         )
                     }
                 }
