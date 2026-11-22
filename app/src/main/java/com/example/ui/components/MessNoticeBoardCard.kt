@@ -209,21 +209,12 @@ fun MessNoticeBoardCard(
                     // Empty state shown only to Admin
                     Text(
                         text = if (language == Language.BENGALI)
-                            "এখনো কোনো নোটিশ প্রকাশ করা হয়নি।"
+                            "কোনো নোটিশ নেই • '+ নতুন নোটিশ' দিলে ওভারভিউতে দেখাবে।"
                         else
-                            "No announcements published yet.",
+                            "No notices yet • Tap '+ Post Notice' to show on Overview.",
                         color = primaryTextColor,
                         fontWeight = FontWeight.Bold,
-                        fontSize = 15.sp
-                    )
-                    Text(
-                        text = if (language == Language.BENGALI)
-                            "মেস মিটিং, টাকা-চাউল জমার শেষ তারিখ বা জরুরি নির্দেশনা পিন করতে '+ নতুন নোটিশ' বাটনে চাপুন — সব মেম্বারের হোমে উজ্জ্বলভাবে দেখা যাবে।"
-                        else
-                            "Tap '+ Post Notice' to pin meeting dates, deposit deadlines, or hostel rules brightly for all members.",
-                        color = secondaryTextColor,
-                        fontSize = 13.sp,
-                        lineHeight = 19.sp
+                        fontSize = 13.5.sp
                     )
                 } else {
                     NoticeContentItem(

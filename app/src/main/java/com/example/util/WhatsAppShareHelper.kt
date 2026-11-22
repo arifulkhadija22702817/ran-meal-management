@@ -53,52 +53,68 @@ object WhatsAppShareHelper {
         val normalizedPhone = normalizePhoneNumber(member.phone)
         val isFixedDaily = calculationMode == com.example.data.model.CALCULATION_MODE_FIXED_DAILY
 
-        val balanceLine = if (summary.netBalance > 0) {
-            "✅ *হিসাবের চূড়ান্ত ফলাফল (ফেরত পাবেন / Back Pabe):* +৳${String.format(Locale.US, "%.2f", summary.netBalance)}\n👉 আপনি মেস ম্যানেজার থেকে এই টাকা ফেরত পাবেন (Refund)।"
-        } else if (summary.netBalance < 0) {
-            "⚠️ *হিসাবের চূড়ান্ত ফলাফল (ম্যানেজারকে দিবেন / Manager k Dibe):* -৳${String.format(Locale.US, "%.2f", -summary.netBalance)}\n👉 এই টাকা আপনার বকেয়া, ম্যানেজারকে জমা দিতে হবে (Due)।"
-        } else {
-            "🤝 *হিসাবের চূড়ান্ত ফলাফল:* ৳০.০০ (আপনার খাওয়া খরচ ও জমা টাকা সম্পূর্ণ সমান, কোনো বকেয়া নেই)।"
+        val cashFinalLine = when {
+            summary.netBalance > 0.009 ->
+                "✅ *টাকা (Cash):* +৳${String.format(Locale.US, "%.2f", summary.netBalance)} — আপনি মেস ম্যানেজার থেকে *ফেরত পাবেন* (Back Pabe)।"
+            summary.netBalance < -0.009 ->
+                "⚠️ *টাকা (Cash):* -৳${String.format(Locale.US, "%.2f", -summary.netBalance)} — আপনার বকেয়া, *ম্যানেজারকে দিবেন* (Manager k Dibe)।"
+            else ->
+                "🤝 *টাকা (Cash):* ৳০.০০ — সমান সমান (কোনো পাওনা বা বকেয়া নেই)।"
         }
+
+        val riceFinalLine = when {
+            summary.remainingPots > 0.009 ->
+                "✅ *চাউল (Rice):* +${String.format(Locale.US, "%.1f", summary.remainingPots)} পট — আপনি মেস ম্যানেজার থেকে *ফেরত পাবেন* (Back Pabe)।"
+            summary.remainingPots < -0.009 ->
+                "⚠️ *চাউল (Rice):* -${String.format(Locale.US, "%.1f", -summary.remainingPots)} পট — আপনার ঘাটতি, *ম্যানেজারকে দিবেন* (Manager k Dibe)।"
+            else ->
+                "🤝 *চাউল (Rice):* ০.০ পট — সমান সমান (কোনো পাওনা বা ঘাটতি নেই)।"
+        }
+
+        val balanceLine = """
+            📌 *হিসাবের চূড়ান্ত ফলাফল:*
+            $cashFinalLine
+            $riceFinalLine
+        """.trimIndent()
 
         val fullStr = formatRate(fullMealRate)
         val halfStr = formatRate(partialMealRate)
         val mealCalculationLine = if (isFixedDaily) {
-            "• সক্রিয় পদ্ধতি: ফিক্সড দৈনিক প্যাকেজ (ফুল/দুপুর+রাত ৳$fullStr, হাফ/আংশিক ৳$halfStr)\n• মিল বাবদ মোট খরচ (দৈনিক স্বয়ংক্রিয় কর্তন): ৳${String.format(Locale.US, "%.2f", summary.mealCost)}"
+            "• পদ্ধতি: ফিক্সড প্যাকেজ (ফুল ৳$fullStr / হাফ ৳$halfStr)\n• মিল বাবদ খরচ: ৳${String.format(Locale.US, "%.2f", summary.mealCost)}"
         } else {
-            "• সক্রিয় পদ্ধতি: বাজারের হিসাব অনুযায়ী মিল রেট\n• মিল বাবদ খরচ (${String.format(Locale.US, "%.1f", summary.totalMeals)} মিল × ৳${String.format(Locale.US, "%.2f", mealRate)}): ৳${String.format(Locale.US, "%.2f", summary.mealCost)}"
+            "• পদ্ধতি: বাজার রেট (${String.format(Locale.US, "%.1f", summary.totalMeals)} × ৳${String.format(Locale.US, "%.2f", mealRate)}): ৳${String.format(Locale.US, "%.2f", summary.mealCost)}"
         }
 
         val textMessage = """
-            👤 *ব্যক্তিগত মেস হিসাব বিবরণী (Personal Statement)*
+            👤 *ব্যক্তিগত মেস হিসাব বিবরণী*
             🏠 *মেস:* $messName
-            👤 *সদস্যের নাম:* ${member.name} ${if (member.roomNumber.isNotBlank()) "(রুম: ${member.roomNumber})" else ""}
-            📱 *মোবাইল:* ${if (member.phone.isNotBlank()) member.phone else "সংরক্ষিত নেই"}
+            👤 *নাম:* ${member.name} ${if (member.roomNumber.isNotBlank()) "(রুম: ${member.roomNumber})" else ""}
+            📱 *মোবাইল:* ${if (member.phone.isNotBlank()) member.phone else "নেই"}
             📅 *বিলিং মাস:* $month
             ━━━━━━━━━━━━━━━━━━━━━
-            🍚 *১. চাউল জমা ও ব্যবহারের হিসাব (Rice Pot Accounting)*:
-            • জমা দিয়েছেন (Pots Deposited): ${String.format(Locale.US, "%.1f", member.potDeposits)} পট
-            • খাওয়া হয়েছে (Pots Consumed): ${String.format(Locale.US, "%.1f", summary.totalPotsConsumed)} পট
-            • চাউলের স্থিতি: ${
-                if (summary.remainingPots >= 0) "+${String.format(Locale.US, "%.1f", summary.remainingPots)} পট (অবশিষ্ট)"
-                else "-${String.format(Locale.US, "%.1f", -summary.remainingPots)} পট (ঘাটতি)"
+            🍚 *১. চাউলের হিসাব (Rice Pots)*:
+            • জমা দিয়েছেন: ${String.format(Locale.US, "%.1f", member.potDeposits)} পট
+            • খাওয়া হয়েছে: ${String.format(Locale.US, "%.1f", summary.totalPotsConsumed)} পট
+            • স্থিতি: ${
+                when {
+                    summary.remainingPots > 0.009 -> "+${String.format(Locale.US, "%.1f", summary.remainingPots)} পট (ফেরত পাবেন)"
+                    summary.remainingPots < -0.009 -> "-${String.format(Locale.US, "%.1f", -summary.remainingPots)} পট (ম্যানেজারকে দিবেন)"
+                    else -> "০.০ পট (সমান)"
+                }
             }
 
-            🍲 *২. মিল গ্রহণের বিস্তারিত (Daily Meals)*:
-            • 🌅 সকালের নাস্তা (Breakfast): ${String.format(Locale.US, "%.1f", summary.totalBreakfast)} টি
-            • ☀️ দুপুরের খাবার (Lunch): ${String.format(Locale.US, "%.1f", summary.totalLunch)} টি
-            • 🌙 রাতের খাবার (Dinner): ${String.format(Locale.US, "%.1f", summary.totalDinner)} টি
-            • 🍲 সর্বমোট খাওয়া মিল: ${String.format(Locale.US, "%.1f", summary.totalMeals)} টি
+            🍲 *২. মিলের হিসাব*:
+            • 🌅 সকাল: ${String.format(Locale.US, "%.1f", summary.totalBreakfast)}  |  ☀️ দুপুর: ${String.format(Locale.US, "%.1f", summary.totalLunch)}  |  🌙 রাত: ${String.format(Locale.US, "%.1f", summary.totalDinner)}
+            • 🍲 মোট মিল: ${String.format(Locale.US, "%.1f", summary.totalMeals)} টি
 
-            💵 *৩. জমা টাকা ও খরচের হিসাব (Joma Tk & Total Costs)*:
-            • আপনার মোট জমা টাকা (Joma Tk): ৳${String.format(Locale.US, "%.2f", summary.cashDeposited)}
-            • আপনি মোট খেয়েছেন/খরচ (Khaiche Tk): ৳${String.format(Locale.US, "%.2f", summary.totalCost)}
+            💵 *৩. টাকা ও খরচের হিসাব*:
+            • মোট জমা টাকা: ৳${String.format(Locale.US, "%.2f", summary.cashDeposited)}
+            • মোট খরচ: ৳${String.format(Locale.US, "%.2f", summary.totalCost)}
               $mealCalculationLine
-              - মেসের শেয়ার্ড ইউটিলিটি বিলের অংশ: ৳${String.format(Locale.US, "%.2f", summary.utilityShare)}
+              - ইউটিলিটি বিল: ৳${String.format(Locale.US, "%.2f", summary.utilityShare)}
             ━━━━━━━━━━━━━━━━━━━━━
             $balanceLine
             ━━━━━━━━━━━━━━━━━━━━━
-            _Meal Management Cloud App থেকে সম্পূর্ণ নির্ভুল স্বয়ংক্রিয় হিসাব_
         """.trimIndent()
 
         openWhatsAppDirectOrChooser(context, normalizedPhone, textMessage, "সদস্যের ব্যক্তিগত হিসাব")

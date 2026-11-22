@@ -223,9 +223,9 @@ fun JomaTkScreen(
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
                         text = if (language == Language.BENGALI)
-                            "নিরাপত্তা নীতি: শুধুমাত্র নতুন টাকা যোগ করা যাবে। প্রতিটি জমার হিস্ট্রি স্থায়ীভাবে সংরক্ষিত হয়, ১ম আপডেট থেকে ২৪ ঘণ্টা পর অটো-লক হয় এবং কেউ ডিলিট বা পরিবর্তন করতে পারবেন না।"
+                            "🔒 নতুন টাকা যোগ হবে • হিস্ট্রি স্থায়ী ও ২৪ ঘণ্টা পর অটো-লক"
                         else
-                            "Anti-Corruption Policy: Deposits are add-only. Every entry creates an immutable history auto-locked 24h after 1st update and cannot be deleted.",
+                            "🔒 Add-only • Immutable history & auto-locked after 24h",
                         fontSize = 11.5.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = if (isDark) Color(0xFFA7F3D0) else Color(0xFF065F46)

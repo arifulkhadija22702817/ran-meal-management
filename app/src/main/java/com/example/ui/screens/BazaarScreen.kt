@@ -57,7 +57,6 @@ import com.example.data.model.BazaarDuty
 import com.example.data.model.Expense
 import com.example.data.model.Member
 import com.example.ui.Language
-import com.example.ui.components.BazaarRosterSection
 import com.example.ui.theme.EmeraldPrimary
 import com.example.util.AntiCorruptionPolicy
 import java.text.SimpleDateFormat
@@ -73,10 +72,7 @@ fun BazaarScreen(
     isAdmin: Boolean,
     language: Language,
     onSaveExpense: (Expense) -> Unit,
-    onDeleteExpense: (expenseId: String, title: String) -> Unit,
-    onSaveBazaarDuty: (BazaarDuty, (Boolean, String) -> Unit) -> Unit = { _, onDone -> onDone(false, "") },
-    onToggleBazaarDutyCompleted: (BazaarDuty, Boolean) -> Unit = { _, _ -> },
-    onDeleteBazaarDuty: (String, String) -> Unit = { _, _ -> }
+    onDeleteExpense: (expenseId: String, title: String) -> Unit
 ) {
     var showAddDialog by remember { mutableStateOf(false) }
     var expenseToDelete by remember { mutableStateOf<Expense?>(null) }
@@ -151,19 +147,6 @@ fun BazaarScreen(
                         }
                     }
                 }
-            }
-
-            // Bazaar Duty Roster Schedule (কত তারিখে কে বাজার করবে)
-            item {
-                BazaarRosterSection(
-                    duties = bazaarDuties,
-                    members = members,
-                    isAdmin = isAdmin,
-                    language = language,
-                    onSaveDuty = onSaveBazaarDuty,
-                    onToggleCompleted = onToggleBazaarDutyCompleted,
-                    onDeleteDuty = onDeleteBazaarDuty
-                )
             }
 
             // Section Header

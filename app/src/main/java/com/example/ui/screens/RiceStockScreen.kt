@@ -184,9 +184,9 @@ fun RiceStockScreen(
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
                         text = if (language == Language.BENGALI)
-                            "নিরাপত্তা নীতি: শুধুমাত্র নতুন চাউল যোগ করা যাবে। প্রতিটি চাউল জমার হিস্ট্রি স্থায়ীভাবে সংরক্ষিত হয়, ১ম আপডেট থেকে ২৪ ঘণ্টা পর অটো-লক হয় এবং কেউ ডিলিট বা এডিট করতে পারবেন না।"
+                            "🔒 নতুন চাউল যোগ হবে • হিস্ট্রি স্থায়ী ও ২৪ ঘণ্টা পর অটো-লক"
                         else
-                            "Anti-Corruption Policy: Rice deposits are add-only. Every pot deposit creates an immutable history auto-locked 24h after 1st update and cannot be deleted.",
+                            "🔒 Add-only • Immutable history & auto-locked after 24h",
                         fontSize = 11.5.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = if (isDark) Color(0xFFBAE6FD) else Color(0xFF075985)

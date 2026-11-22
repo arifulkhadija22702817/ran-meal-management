@@ -216,15 +216,6 @@ fun ReportsScreen(
                                         fontWeight = FontWeight.Bold
                                     )
                                 }
-                                Spacer(modifier = Modifier.height(4.dp))
-                                Text(
-                                    text = if (language == Language.ENGLISH)
-                                        "Broadcast reports to group or 1-click personal statement dispatch to members."
-                                    else
-                                        "মেস গ্রুপে মাসিক রিপোর্ট পাঠান বা ১ ক্লিকে সবার পার্সোনাল হোয়াটসঅ্যাপে হিসাব পাঠান।",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
                             }
                         }
 
@@ -299,24 +290,14 @@ fun ReportsScreen(
 
         // Section Title for Individual Member Statements
         item {
-            Column {
-                Text(
-                    text = if (language == Language.ENGLISH)
-                        "Individual Member Statements"
-                    else
-                        "সদস্যভিত্তিক ব্যক্তিগত হিসাব বিবরণী",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold
-                )
-                Text(
-                    text = if (language == Language.ENGLISH)
-                        "Itemized statement starting from rice pots deposit down to meal costs and net balance."
-                    else
-                        "চাউল জমা থেকে শুরু করে প্রতিটি সদস্যের সম্পূর্ণ মিল ও খরচের অডিট বিবরণী।",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
+            Text(
+                text = if (language == Language.ENGLISH)
+                    "Individual Member Statements"
+                else
+                    "সদস্যভিত্তিক ব্যক্তিগত হিসাব বিবরণী",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold
+            )
         }
 
         // Member Individual Vouchers
@@ -408,21 +389,44 @@ fun ReportsScreen(
                             .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
                             .padding(12.dp)
                     ) {
-                        // 1. Rice Pots Accounting
+                        // 1. Rice Pots Accounting + Final Pot Settlement
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Text(
-                                text = if (language == Language.ENGLISH) "🍚 Rice Pots (Dep / Eat / Rem):" else "🍚 চাউল (জমা / খাওয়া / স্থিতি):",
+                                text = if (language == Language.ENGLISH) "🍚 Rice Pots (Dep / Eat):" else "🍚 চাউল (জমা / খাওয়া):",
                                 style = MaterialTheme.typography.bodySmall,
                                 fontWeight = FontWeight.SemiBold
                             )
                             Text(
-                                text = "${String.format(Locale.US, "%.1f", member.potDeposits)} / ${String.format(Locale.US, "%.1f", memSummary.totalPotsConsumed)} / ${
-                                    if (memSummary.remainingPots >= 0) "+${String.format(Locale.US, "%.1f", memSummary.remainingPots)}"
-                                    else "${String.format(Locale.US, "%.1f", memSummary.remainingPots)}"
-                                } pots",
+                                text = "${String.format(Locale.US, "%.1f", member.potDeposits)} / ${String.format(Locale.US, "%.1f", memSummary.totalPotsConsumed)} ${if (language == Language.ENGLISH) "pots" else "পট"}",
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = if (language == Language.ENGLISH) "🌾 Rice Final Status:" else "🌾 চাউল চূড়ান্ত হিসাব:",
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = when {
+                                    memSummary.remainingPots > 0.001 -> if (language == Language.ENGLISH)
+                                        "+${String.format(Locale.US, "%.1f", memSummary.remainingPots)} pots Back"
+                                    else
+                                        "+${String.format(Locale.US, "%.1f", memSummary.remainingPots)} পট ফেরত পাবেন"
+                                    memSummary.remainingPots < -0.001 -> if (language == Language.ENGLISH)
+                                        "-${String.format(Locale.US, "%.1f", -memSummary.remainingPots)} pots Pay Mgr"
+                                    else
+                                        "-${String.format(Locale.US, "%.1f", -memSummary.remainingPots)} পট ম্যানেজারকে দিবেন"
+                                    else -> if (language == Language.ENGLISH) "0.0 pots Settled" else "০.০ পট সমান সমান"
+                                },
                                 style = MaterialTheme.typography.bodySmall,
                                 fontWeight = FontWeight.Bold,
                                 color = if (memSummary.remainingPots >= 0) PositiveGreen else MaterialTheme.colorScheme.error

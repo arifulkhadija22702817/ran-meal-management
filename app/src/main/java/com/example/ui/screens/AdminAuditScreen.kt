@@ -602,14 +602,14 @@ fun AdminAuditScreen(
                             Text(
                                 text = if (activeNoticesCount > 0) {
                                     if (isBengali)
-                                        "🟢 ওভারভিউ (হোম) ট্যাবে দৃশ্যমান: বর্তমানে ${activeNoticesCount}টি নোটিশ উজ্জ্বলভাবে দেখানো হচ্ছে। সব নোটিশ মুছলে ওভারভিউ থেকে অটো হাইড হয়ে যাবে।"
+                                        "🟢 ওভারভিউতে ${activeNoticesCount}টি নোটিশ দেখানো হচ্ছে"
                                     else
-                                        "🟢 Visible on Overview: $activeNoticesCount active notice(s) are highlighted for all members. Clear/delete notices to auto-hide on Overview."
+                                        "🟢 Showing $activeNoticesCount notice(s) on Overview"
                                 } else {
                                     if (isBengali)
-                                        "⚪ ওভারভিউতে হাইড করা আছে: এখন কোনো নোটিশ লেখা নেই। '+ নতুন নোটিশ' যোগ করলেই সাথে সাথে ওভারভিউ ট্যাবে উজ্জ্বলভাবে শো করবে।"
+                                        "⚪ ওভারভিউতে হাইড আছে • নোটিশ দিলে দেখাবে"
                                     else
-                                        "⚪ Hidden on Overview: No notice text set. Add a notice below and it will un-hide & shine on the Overview tab."
+                                        "⚪ Hidden on Overview • Add a notice to show"
                                 },
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.SemiBold,
@@ -1088,9 +1088,9 @@ fun AdminAuditScreen(
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
                                 text = if (isBengali)
-                                    "🔒 অপরিবর্তনীয় ইতিহাস: প্রতিটি সদস্যের নাম, তারিখ ও সময়সহ সব আপডেট এখানে স্থায়ীভাবে সেভ থাকে। কেউ ডিলিট বা এডিট করতে পারবেন না।"
+                                    "🔒 সদস্যের নাম ও সময়সহ স্থায়ী হিস্ট্রি (ডিলিট/এডিট অযোগ্য)"
                                 else
-                                    "🔒 Immutable History: All updates are permanently logged with member name, date & time. Neither Admin nor Member can delete or modify.",
+                                    "🔒 Permanent log with member name & timestamp (non-editable)",
                                 fontSize = 11.5.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.onSurface

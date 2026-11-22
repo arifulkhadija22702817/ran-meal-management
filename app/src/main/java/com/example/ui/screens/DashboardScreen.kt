@@ -1,6 +1,8 @@
 package com.example.ui.screens
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,6 +21,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountBalanceWallet
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.Receipt
@@ -31,8 +34,8 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -97,6 +100,14 @@ fun DashboardScreen(
     var pdfTargetMember by remember { mutableStateOf<Member?>(null) }
 
     val isFixedDaily = summary.calculationMode == CALCULATION_MODE_FIXED_DAILY
+    val todayDateKey = remember { java.text.SimpleDateFormat("yyyy-MM-dd", Locale.US).format(java.util.Date()) }
+    val tomorrowDateKey = remember {
+        java.util.Calendar.getInstance().apply { add(java.util.Calendar.DAY_OF_YEAR, 1) }
+            .let { java.text.SimpleDateFormat("yyyy-MM-dd", Locale.US).format(it.time) }
+    }
+    val hasTodayOrTomorrowDuty = remember(bazaarDuties, todayDateKey, tomorrowDateKey) {
+        bazaarDuties.any { it.date == todayDateKey || it.date == tomorrowDateKey }
+    }
 
     if (showMemberPdfDialog) {
         MemberPdfStatementDialog(
@@ -239,13 +250,15 @@ fun DashboardScreen(
             }
         }
 
-        // Today's & Tomorrow's Bazaar Duty Roster Quick Card
-        item {
-            TodayBazaarDutyStrip(
-                duties = bazaarDuties,
-                language = language,
-                onOpenBazaarRoster = { onNavigateToBazaar?.invoke() }
-            )
+        // Today's & Tomorrow's Bazaar Duty Roster Quick Card (Shown only when scheduled)
+        if (hasTodayOrTomorrowDuty) {
+            item {
+                TodayBazaarDutyStrip(
+                    duties = bazaarDuties,
+                    language = language,
+                    onOpenBazaarRoster = if (isAdmin) { { onNavigateToAdminPanel?.invoke() } } else null
+                )
+            }
         }
 
         // Metrics Grid (2x2)
@@ -331,17 +344,9 @@ fun DashboardScreen(
                         Spacer(modifier = Modifier.width(10.dp))
                         Column {
                             Text(
-                                text = if (language == Language.ENGLISH) "Mess Deposit Fund (Joma Tk)" else "মেস ফান্ডের মোট জমা টাকা (Joma Tk)",
+                                text = if (language == Language.ENGLISH) "Mess Deposit Fund (Joma Tk)" else "মেস ফান্ডের মোট জমা টাকা",
                                 style = MaterialTheme.typography.bodyMedium,
                                 fontWeight = FontWeight.Bold
-                            )
-                            Text(
-                                text = if (language == Language.ENGLISH)
-                                    "Tap to view member-wise deposits & balances"
-                                else
-                                    "সদস্যদের জমা ও ব্যালেন্স দেখতে ট্যাপ করুন",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
                             )
                         }
                     }
@@ -420,22 +425,118 @@ fun DashboardScreen(
             }
         }
 
+        // Highlighted Personal PDF Download Card (Clear & High Contrast for All Members)
+        item {
+            val isDarkTheme = isSystemInDarkTheme()
+            val highlightBg = if (isDarkTheme) Color(0xFF0F2942) else Color(0xFFE0F2FE)
+            val highlightBorder = Color(0xFF0284C7)
+            val highlightTitleColor = if (isDarkTheme) Color(0xFFBAE6FD) else Color(0xFF0C4A6E)
+
+            Card(
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = highlightBg),
+                border = BorderStroke(2.dp, highlightBorder),
+                elevation = CardDefaults.cardElevation(defaultElevation = 4.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("highlighted_pdf_banner")
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(44.dp)
+                                .clip(CircleShape)
+                                .background(highlightBorder),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.PictureAsPdf,
+                                contentDescription = "PDF Download",
+                                tint = Color.White,
+                                modifier = Modifier.size(24.dp)
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column {
+                            Text(
+                                text = if (language == Language.ENGLISH)
+                                    "Download Personal PDF Statement"
+                                else
+                                    "নিজের হিসাবের PDF ডাউনলোড",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = highlightTitleColor
+                            )
+                            Text(
+                                text = if (language == Language.ENGLISH)
+                                    "Tap PDF beside your name below"
+                                else
+                                    "এখান থেকে বা নামের পাশের PDF বাটনে ট্যাপ করুন",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = highlightTitleColor.copy(alpha = 0.85f),
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Button(
+                        onClick = {
+                            pdfTargetMember = null
+                            showMemberPdfDialog = true
+                        },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = Color(0xFF0284C7),
+                            contentColor = Color.White
+                        ),
+                        border = BorderStroke(1.dp, Color(0xFF7DD3FC)),
+                        shape = RoundedCornerShape(10.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                        modifier = Modifier
+                            .height(44.dp)
+                            .testTag("banner_pdf_download_btn")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Download,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = "PDF",
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 13.sp
+                        )
+                    }
+                }
+            }
+        }
+
         // Section Title: Member Live Standings
         item {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
-                modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
+                modifier = Modifier.fillMaxWidth().padding(top = 4.dp)
             ) {
                 Text(
-                    text = if (language == Language.ENGLISH) "Member Financial Balances" else "সদস্যদের জমা ও খরচ স্ট্যাটাস",
+                    text = if (language == Language.ENGLISH) "Member Balances" else "সদস্যদের হিসাব",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold
                 )
             }
         }
 
-        // Member Summary List
+        // Member Summary List with Highlighted PDF Button
         items(summary.memberSummaries) { memSummary ->
             Card(
                 shape = RoundedCornerShape(14.dp),
@@ -445,7 +546,7 @@ fun DashboardScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(14.dp),
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
@@ -457,7 +558,7 @@ fun DashboardScreen(
                         )
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
-                            text = "${if (language == Language.ENGLISH) "Meals:" else "মিল:"} ${String.format(Locale.US, "%.1f", memSummary.totalMeals)} • ${if (language == Language.ENGLISH) "Pots Left:" else "অবশিষ্ট পট:"} ${String.format(Locale.US, "%.1f", memSummary.remainingPots)}",
+                            text = "${if (language == Language.ENGLISH) "Meals:" else "মিল:"} ${String.format(Locale.US, "%.1f", memSummary.totalMeals)} • ${if (language == Language.ENGLISH) "Pots:" else "পট:"} ${String.format(Locale.US, "%.1f", memSummary.remainingPots)}",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
                         )
@@ -465,7 +566,7 @@ fun DashboardScreen(
 
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         // Net status badge
                         Box(
@@ -475,37 +576,53 @@ fun DashboardScreen(
                                     if (memSummary.netBalance >= 0) PositiveGreen.copy(alpha = 0.15f)
                                     else MaterialTheme.colorScheme.error.copy(alpha = 0.15f)
                                 )
-                                .padding(horizontal = 10.dp, vertical = 6.dp)
+                                .padding(horizontal = 9.dp, vertical = 6.dp)
                         ) {
                             Text(
                                 text = if (memSummary.netBalance >= 0)
-                                    "+৳${String.format(Locale.US, "%.0f", memSummary.netBalance)} (${if (language == Language.ENGLISH) "Refund" else "ফেরত"})"
+                                    "+৳${String.format(Locale.US, "%.0f", memSummary.netBalance)} (${if (language == Language.ENGLISH) "Back" else "ফেরত"})"
                                 else
-                                    "-৳${String.format(Locale.US, "%.0f", -memSummary.netBalance)} (${if (language == Language.ENGLISH) "Due" else "বকেয়া"})",
+                                    "-৳${String.format(Locale.US, "%.0f", -memSummary.netBalance)} (${if (language == Language.ENGLISH) "Due" else "দিবেন"})",
                                 color = if (memSummary.netBalance >= 0) PositiveGreen else MaterialTheme.colorScheme.error,
                                 fontWeight = FontWeight.Bold,
-                                fontSize = 12.sp
+                                fontSize = 11.5.sp
                             )
                         }
 
-                        IconButton(
+                        Surface(
                             onClick = {
                                 pdfTargetMember = memSummary.member
                                 showMemberPdfDialog = true
                             },
+                            shape = RoundedCornerShape(10.dp),
+                            color = Color(0xFF0284C7),
+                            border = BorderStroke(1.dp, Color(0xFF38BDF8)),
+                            shadowElevation = 2.dp,
                             modifier = Modifier
-                                .size(48.dp)
+                                .height(40.dp)
                                 .testTag("download_member_pdf_${memSummary.member.id}")
                         ) {
-                            Icon(
-                                imageVector = Icons.Default.PictureAsPdf,
-                                contentDescription = if (language == Language.ENGLISH)
-                                    "Download full statement PDF for ${memSummary.member.name}"
-                                else
-                                    "${memSummary.member.name}-এর সম্পূর্ণ হিসাব PDF ডাউনলোড",
-                                tint = EmeraldPrimary,
-                                modifier = Modifier.size(20.dp)
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.padding(horizontal = 10.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.PictureAsPdf,
+                                    contentDescription = if (language == Language.ENGLISH)
+                                        "Download PDF for ${memSummary.member.name}"
+                                    else
+                                        "${memSummary.member.name}-এর PDF ডাউনলোড",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(
+                                    text = "PDF",
+                                    color = Color.White,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    fontSize = 11.5.sp
+                                )
+                            }
                         }
                     }
                 }

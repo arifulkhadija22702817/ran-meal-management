@@ -553,10 +553,7 @@ fun MainAppContent(
                         isAdmin = isAdmin,
                         language = language,
                         onSaveExpense = { viewModel.saveExpense(it) },
-                        onDeleteExpense = { id, title -> viewModel.deleteExpense(id, title) },
-                        onSaveBazaarDuty = { duty, onDone -> viewModel.saveBazaarDuty(duty, onDone) },
-                        onToggleBazaarDutyCompleted = { duty, completed -> viewModel.toggleBazaarDutyCompleted(duty, completed) },
-                        onDeleteBazaarDuty = { id, label -> viewModel.deleteBazaarDuty(id, label) }
+                        onDeleteExpense = { id, title -> viewModel.deleteExpense(id, title) }
                     )
                     3 -> JomaTkScreen(
                         summary = summary,

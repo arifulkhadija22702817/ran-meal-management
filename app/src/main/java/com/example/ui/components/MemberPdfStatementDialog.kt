@@ -283,15 +283,32 @@ fun MemberPdfStatementDialog(
                                 )
                                 SummaryLine(
                                     label = if (st.netBalance >= 0) {
-                                        if (language == Language.BENGALI) "ফেরত পাবেন:" else "Refund:"
+                                        if (language == Language.BENGALI) "টাকা ফেরত পাবেন:" else "Cash Refund:"
                                     } else {
-                                        if (language == Language.BENGALI) "বকেয়া (দিতে হবে):" else "Due:"
+                                        if (language == Language.BENGALI) "টাকা ম্যানেজারকে দিবেন:" else "Pay Manager:"
                                     },
                                     value = if (st.netBalance >= 0)
                                         "+৳${String.format(Locale.US, "%.0f", st.netBalance)}"
                                     else
                                         "-৳${String.format(Locale.US, "%.0f", -st.netBalance)}",
                                     valueColor = if (st.netBalance >= 0) PositiveGreen else MaterialTheme.colorScheme.error
+                                )
+                                SummaryLine(
+                                    label = when {
+                                        st.remainingPots > 0.009 -> if (language == Language.BENGALI) "চাউল ফেরত পাবেন:" else "Rice Refund:"
+                                        st.remainingPots < -0.009 -> if (language == Language.BENGALI) "চাউল ম্যানেজারকে দিবেন:" else "Rice Due:"
+                                        else -> if (language == Language.BENGALI) "চাউল স্থিতি:" else "Rice Status:"
+                                    },
+                                    value = when {
+                                        st.remainingPots > 0.009 -> "+${String.format(Locale.US, "%.1f", st.remainingPots)} পট"
+                                        st.remainingPots < -0.009 -> "-${String.format(Locale.US, "%.1f", -st.remainingPots)} পট"
+                                        else -> "০.০ পট (সমান)"
+                                    },
+                                    valueColor = when {
+                                        st.remainingPots > 0.009 -> Color(0xFF0284C7)
+                                        st.remainingPots < -0.009 -> MaterialTheme.colorScheme.error
+                                        else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                    }
                                 )
                             }
                         }

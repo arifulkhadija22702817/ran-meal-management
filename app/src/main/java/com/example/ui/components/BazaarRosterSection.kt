@@ -109,7 +109,7 @@ private fun offsetDateFromToday(daysOffset: Int): String {
 fun TodayBazaarDutyStrip(
     duties: List<BazaarDuty>,
     language: Language,
-    onOpenBazaarRoster: () -> Unit,
+    onOpenBazaarRoster: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val todayStr = remember { offsetDateFromToday(0) }
@@ -118,12 +118,18 @@ fun TodayBazaarDutyStrip(
     val tomorrowDuty = duties.firstOrNull { it.date == tomorrowStr }
 
     Card(
-        onClick = onOpenBazaarRoster,
         shape = RoundedCornerShape(14.dp),
         border = BorderStroke(1.5.dp, Color(0xFF0EA5E9).copy(alpha = 0.55f)),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         modifier = modifier
             .fillMaxWidth()
+            .then(
+                if (onOpenBazaarRoster != null) {
+                    Modifier.clickable(onClick = onOpenBazaarRoster)
+                } else {
+                    Modifier
+                }
+            )
             .testTag("dashboard_bazaar_duty_strip")
     ) {
         Row(
@@ -171,8 +177,13 @@ fun TodayBazaarDutyStrip(
                             }
                             "${todayDuty.memberName}$statusTag"
                         } else {
-                            if (language == Language.BENGALI) "আজকের বাজারকারী নির্ধারিত নেই (সেট করতে ট্যাপ করুন)"
-                            else "No shopper assigned today (tap to set)"
+                            if (onOpenBazaarRoster != null) {
+                                if (language == Language.BENGALI) "আজকের বাজারকারী নির্ধারিত নেই (সেট করতে ট্যাপ করুন)"
+                                else "No shopper assigned today (tap to set)"
+                            } else {
+                                if (language == Language.BENGALI) "আজকের বাজারকারী নির্ধারিত নেই"
+                                else "No shopper assigned today"
+                            }
                         },
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.ExtraBold,
@@ -282,14 +293,6 @@ fun BazaarRosterSection(
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.ExtraBold
                         )
-                        Text(
-                            text = if (language == Language.BENGALI)
-                                "কত তারিখে কে বাজার করবে তার তালিকা"
-                            else
-                                "Scheduled shopper by date",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
                     }
                 }
 
@@ -327,17 +330,10 @@ fun BazaarRosterSection(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
-                        text = if (isAdmin) {
-                            if (language == Language.BENGALI)
-                                "এখনো আগামী দিনগুলোর বাজার পালা সেট করা হয়নি। উপরের 'পালা ঠিক করুন' বাটনে চাপ দিয়ে তারিখ ও সদস্য সিলেক্ট করুন।"
-                            else
-                                "No upcoming bazaar duties scheduled. Tap 'Assign' to pick a date and member."
-                        } else {
-                            if (language == Language.BENGALI)
-                                "আগামী দিনগুলোর জন্য এখনো কোনো বাজার পালা নির্ধারিত হয়নি।"
-                            else
-                                "No upcoming bazaar duty scheduled yet."
-                        },
+                        text = if (language == Language.BENGALI)
+                            "কোনো বাজার পালা নির্ধারিত নেই।"
+                        else
+                            "No upcoming bazaar duties.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(12.dp)
