@@ -20,6 +20,8 @@ android {
     versionCode = System.getenv("CI_VERSION_CODE")?.toIntOrNull() ?: 1
     versionName = System.getenv("CI_VERSION_NAME") ?: "1.0"
 
+    buildConfigField("String", "GITHUB_REPO", "\"arifulkhadija22702817/ran-meal-management\"")
+
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
 

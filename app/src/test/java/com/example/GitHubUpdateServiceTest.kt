@@ -1,0 +1,113 @@
+package com.example
+
+import com.example.data.service.GitHubUpdateService
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class GitHubUpdateServiceTest {
+
+    @Test
+    fun testExtractVersionCodeFromCiTag() {
+        assertEquals(42, GitHubUpdateService.extractVersionCodeFromTag("v1.0.42"))
+        assertEquals(7, GitHubUpdateService.extractVersionCodeFromTag("1.0.7"))
+        assertEquals(15, GitHubUpdateService.extractVersionCodeFromTag("v15"))
+        assertEquals(0, GitHubUpdateService.extractVersionCodeFromTag("release-latest"))
+    }
+
+    @Test
+    fun testVersionComparison() {
+        assertTrue(
+            GitHubUpdateService.isRemoteVersionNewer(
+                currentVersionCode = 5,
+                currentVersionName = "1.0.5",
+                remoteVersionCode = 6,
+                remoteVersionName = "1.0.6"
+            )
+        )
+        assertFalse(
+            GitHubUpdateService.isRemoteVersionNewer(
+                currentVersionCode = 6,
+                currentVersionName = "1.0.6",
+                remoteVersionCode = 6,
+                remoteVersionName = "1.0.6"
+            )
+        )
+        assertFalse(
+            GitHubUpdateService.isRemoteVersionNewer(
+                currentVersionCode = 10,
+                currentVersionName = "1.0.10",
+                remoteVersionCode = 9,
+                remoteVersionName = "1.0.9"
+            )
+        )
+        // Semantic major bump overrides lower CI run number
+        assertTrue(
+            GitHubUpdateService.isRemoteVersionNewer(
+                currentVersionCode = 20,
+                currentVersionName = "1.0.20",
+                remoteVersionCode = 1,
+                remoteVersionName = "2.0.0"
+            )
+        )
+    }
+
+    @Test
+    fun testParseReleaseJsonWithApkAndVersionJson() {
+        val releaseJson = """
+            {
+              "tag_name": "v1.0.12",
+              "name": "MessMate v1.0.12",
+              "body": "Fix meal calculation and add GitHub update gate",
+              "html_url": "https://github.com/arifulkhadija22702817/ran-meal-management/releases/tag/v1.0.12",
+              "published_at": "2026-11-30T10:00:00Z",
+              "draft": false,
+              "assets": [
+                {
+                  "name": "version.json",
+                  "browser_download_url": "https://github.com/example/version.json",
+                  "size": 48
+                },
+                {
+                  "name": "app-debug.apk",
+                  "browser_download_url": "https://github.com/example/app-debug.apk",
+                  "size": 12582912
+                }
+              ]
+            }
+        """.trimIndent()
+
+        val versionJson = """{"versionCode":12,"versionName":"1.0.12"}"""
+        val parsed = GitHubUpdateService.parseReleaseJson(releaseJson, versionJson)
+
+        assertNotNull(parsed)
+        assertEquals("v1.0.12", parsed!!.tagName)
+        assertEquals("1.0.12", parsed.versionName)
+        assertEquals(12, parsed.versionCode)
+        assertEquals("https://github.com/example/app-debug.apk", parsed.apkDownloadUrl)
+        assertEquals("app-debug.apk", parsed.apkFileName)
+        assertEquals(12582912L, parsed.apkSizeBytes)
+        assertEquals("Fix meal calculation and add GitHub update gate", parsed.releaseNotes)
+    }
+
+    @Test
+    fun testDraftReleaseIsIgnored() {
+        val draftJson = """
+            {
+              "tag_name": "v1.0.99",
+              "draft": true,
+              "assets": []
+            }
+        """.trimIndent()
+
+        assertNull(GitHubUpdateService.parseReleaseJson(draftJson))
+    }
+}

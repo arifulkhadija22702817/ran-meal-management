@@ -55,7 +55,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.credentials.CredentialManager
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.data.repository.MessRepository
+import com.example.data.service.GitHubReleaseInfo
+import com.example.data.service.GitHubUpdateService
+import com.example.data.service.UpdateCheckResult
 import com.example.ui.Language
 import com.example.ui.MessViewModel
 import com.example.ui.components.AdminDirectLoginDialog
@@ -65,16 +71,20 @@ import com.example.ui.screens.AdminAuditScreen
 import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.BazaarScreen
 import com.example.ui.screens.DashboardScreen
+import com.example.ui.screens.ForceUpdateScreen
 import com.example.ui.screens.JomaTkScreen
 import com.example.ui.screens.MealSheetScreen
 import com.example.ui.screens.ReportsScreen
 import com.example.ui.screens.RiceStockScreen
+import com.example.ui.screens.UpdateCheckLoadingScreen
 import com.example.ui.screens.UtilitiesScreen
 import com.example.ui.screens.performSignOut
 import com.example.ui.theme.MessMateTheme
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -121,6 +131,48 @@ fun AppRoot() {
     val language by viewModel.currentLanguage.collectAsState()
     var showAdmin3TierDialog by remember { mutableStateOf(false) }
 
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var requiredUpdate by remember {
+        mutableStateOf<GitHubReleaseInfo?>(GitHubUpdateService.getCachedRequiredUpdate(appContext))
+    }
+    var isInitialUpdateCheckDone by remember { mutableStateOf(requiredUpdate != null) }
+    var isManualUpdateChecking by remember { mutableStateOf(false) }
+
+    val runUpdateCheck: (Boolean) -> Unit = { manual ->
+        coroutineScope.launch {
+            if (manual) isManualUpdateChecking = true
+            when (val res = GitHubUpdateService.checkForUpdate(appContext)) {
+                is UpdateCheckResult.UpdateRequired -> requiredUpdate = res.release
+                is UpdateCheckResult.UpToDate -> requiredUpdate = null
+                is UpdateCheckResult.CheckFailed -> {
+                    // Preserve any cached mandatory update lock if already detected
+                    requiredUpdate = GitHubUpdateService.getCachedRequiredUpdate(appContext)
+                }
+            }
+            isInitialUpdateCheckDone = true
+            isManualUpdateChecking = false
+        }
+    }
+
+    // Check GitHub for updates every time app starts or returns to foreground
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                runUpdateCheck(false)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    // Periodic foreground check every 3 minutes so live GitHub updates lock access automatically
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(3 * 60 * 1000L)
+            runUpdateCheck(false)
+        }
+    }
+
     DisposableEffect(Unit) {
         val listener = FirebaseAuth.AuthStateListener { auth ->
             currentUser = auth.currentUser
@@ -133,13 +185,23 @@ fun AppRoot() {
 
     val canEnterMainApp = currentUser != null
 
-    LaunchedEffect(currentUser?.uid) {
-        if (currentUser != null) {
+    LaunchedEffect(currentUser?.uid, requiredUpdate) {
+        if (currentUser != null && requiredUpdate == null) {
             viewModel.syncUserProfile()
         }
     }
 
-    if (canEnterMainApp) {
+    if (requiredUpdate != null) {
+        ForceUpdateScreen(
+            release = requiredUpdate!!,
+            language = language,
+            isChecking = isManualUpdateChecking,
+            onToggleLanguage = { viewModel.toggleLanguage() },
+            onRecheckUpdate = { runUpdateCheck(true) }
+        )
+    } else if (!isInitialUpdateCheckDone) {
+        UpdateCheckLoadingScreen(language = language)
+    } else if (canEnterMainApp) {
         MainAppContent(
             viewModel = viewModel,
             showAdmin3TierDialogInitial = showAdmin3TierDialog,

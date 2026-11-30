@@ -79,6 +79,9 @@ jobs:
             fi
           fi
 
+          mkdir -p app/build
+          echo "{\"versionCode\":${CI_VERSION_CODE},\"versionName\":\"${CI_VERSION_NAME}\"}" > app/build/version.json
+
           GRADLE_FLAGS="--no-daemon --no-configuration-cache --no-build-cache --console=plain -Dorg.gradle.jvmargs=-Xmx3g"
 
           if [ -n "$KEYSTORE_BASE64" ] && [ -n "$STORE_PASSWORD" ] && [ -n "$KEY_PASSWORD" ]; then
@@ -138,32 +141,30 @@ jobs:
           name: messmate-${{ steps.build.outputs.build_type }}-apk
           path: ${{ steps.build.outputs.apk_path }}
 
-      - name: Prepare Release Tag
+      - name: Prepare Release Metadata
         id: meta
-        if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'
         run: |
           if [[ "${{ github.ref }}" == refs/tags/* ]]; then
             echo "tag=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
           else
             echo "tag=v1.0.${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
           fi
+          COMMIT_MSG=$(git log -1 --pretty=%s 2>/dev/null || echo "MessMate latest update")
+          INPUT_NOTES="${{ github.event.inputs.release_notes }}"
+          if [ -n "$INPUT_NOTES" ]; then
+            echo "notes=$INPUT_NOTES" >> "$GITHUB_OUTPUT"
+          else
+            echo "notes=$COMMIT_MSG" >> "$GITHUB_OUTPUT"
+          fi
 
-      - name: Publish to GitHub Release
-        if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'
+      - name: Publish to GitHub Release (In-App Update Feed)
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.meta.outputs.tag }}
           name: "MessMate ${{ steps.meta.outputs.tag }}"
-          body: ${{ github.event.inputs.release_notes || 'MessMate Android APK Release' }}
+          body: ${{ steps.meta.outputs.notes }}
           make_latest: true
-          files: ${{ steps.build.outputs.apk_path }}
+          files: |
+            ${{ steps.build.outputs.apk_path }}
+            app/build/version.json
 
-      - name: Distribute via Firebase App Distribution
-        if: steps.build.outputs.firebase_enabled == 'true'
-        uses: wzieba/Firebase-Distribution-Github-Action@v1
-        with:
-          appId: "1:1048575882327:android:f8df4cb997fcb64f5b9f12"
-          serviceCredentialsFileContent: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
-          groups: "mess-members"
-          releaseNotes: ${{ github.event.inputs.release_notes || 'MessMate latest update' }}
-          file: ${{ steps.build.outputs.apk_path }}
