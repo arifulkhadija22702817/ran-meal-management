@@ -69,9 +69,7 @@ import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.SystemUpdate
-import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -83,13 +81,11 @@ import com.example.BuildConfig
 import com.example.R
 import com.example.data.model.Mess
 import com.example.data.service.ApkLaunchResult
-import com.example.data.service.GitHubLiveDiagnostics
 import com.example.data.service.GitHubReleaseInfo
 import com.example.data.service.GitHubUpdateService
 import com.example.data.service.InstallSessionEvent
 import com.example.ui.Language
 import com.example.ui.theme.NegativeRed
-import com.example.ui.theme.PositiveGreen
 import java.io.File
 import java.util.Locale
 import com.example.ui.components.AdminPasswordRecoveryDialog
@@ -124,12 +120,8 @@ fun AuthScreen(
     onRequestAdminOtp: (String, (Boolean, String) -> Unit) -> Unit = { _, cb -> cb(true, "") },
     onVerifyAdminOtp: (String, String, () -> Unit, (String) -> Unit) -> Unit = { _, _, s, _ -> s() },
     onAuthSuccess: () -> Unit = onMemberAuthSuccess,
-    isCheckingUpdate: Boolean = false,
-    updateCheckNotice: String? = null,
-    liveDiagnostics: GitHubLiveDiagnostics? = null,
     pendingUpdate: GitHubReleaseInfo? = null,
-    onCheckForUpdate: () -> Unit = {},
-    onOpenUpdateTab: () -> Unit = {}
+    onCheckForUpdate: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -144,7 +136,7 @@ fun AuthScreen(
     var adminTargetEmail by remember { mutableStateOf("") }
     var signedInUserEmailForInitialClaim by remember { mutableStateOf("") }
 
-    val justUpdatedNotice = remember { GitHubUpdateService.consumeJustUpdatedNotice(context) }
+    remember { GitHubUpdateService.consumeJustUpdatedNotice(context) }
     val installEvent by GitHubUpdateService.installEvents.collectAsState()
 
     var isDownloadingUpdate by remember(pendingUpdate?.tagName) { mutableStateOf(false) }
@@ -504,7 +496,29 @@ fun AuthScreen(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
 
-            Spacer(modifier = Modifier.height(32.dp))
+            Spacer(modifier = Modifier.height(20.dp))
+
+            // App Version shown only above the Login / Update Now button
+            Surface(
+                shape = RoundedCornerShape(50),
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+            ) {
+                Text(
+                    text = if (language == Language.BENGALI)
+                        "ভার্সন: v${BuildConfig.VERSION_NAME} (#${BuildConfig.VERSION_CODE})"
+                    else
+                        "Version: v${BuildConfig.VERSION_NAME} (#${BuildConfig.VERSION_CODE})",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier
+                        .padding(horizontal = 14.dp, vertical = 6.dp)
+                        .testTag("auth_version_label")
+                )
+            }
+
+            Spacer(modifier = Modifier.height(16.dp))
 
             if (errorMessage != null) {
                 Card(
@@ -514,15 +528,33 @@ fun AuthScreen(
                     shape = RoundedCornerShape(14.dp),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)
                 ) {
-                    Text(
-                        text = errorMessage!!,
-                        color = MaterialTheme.colorScheme.onErrorContainer,
-                        style = MaterialTheme.typography.bodySmall,
-                        textAlign = TextAlign.Center,
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(14.dp)
-                    )
+                            .padding(14.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = errorMessage!!,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                            style = MaterialTheme.typography.bodySmall,
+                            textAlign = TextAlign.Center
+                        )
+                        if (pendingUpdate != null) {
+                            OutlinedButton(
+                                onClick = { GitHubUpdateService.openReleaseInBrowser(context, pendingUpdate.htmlUrl) },
+                                shape = RoundedCornerShape(10.dp)
+                            ) {
+                                Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = if (language == Language.BENGALI) "GitHub থেকে ডাউনলোড" else "Download from GitHub",
+                                    fontSize = 12.sp
+                                )
+                            }
+                        }
+                    }
                 }
                 Spacer(modifier = Modifier.height(16.dp))
             }
@@ -531,61 +563,10 @@ fun AuthScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .widthIn(max = 440.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 if (pendingUpdate != null) {
-                    // Mandatory Update Notification Banner above the converted Login/Update Now button
-                    Card(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("auth_update_required_banner"),
-                        shape = RoundedCornerShape(16.dp),
-                        colors = CardDefaults.cardColors(containerColor = NegativeRed.copy(alpha = 0.1f)),
-                        border = BorderStroke(1.2.dp, NegativeRed.copy(alpha = 0.45f))
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(14.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(
-                                    imageVector = Icons.Default.NotificationsActive,
-                                    contentDescription = null,
-                                    tint = NegativeRed,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(
-                                    text = if (language == Language.BENGALI)
-                                        "নতুন আপডেট নোটিফিকেশন (${pendingUpdate.tagName})"
-                                    else
-                                        "New Update Notification (${pendingUpdate.tagName})",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    color = NegativeRed
-                                )
-                            }
-                            Text(
-                                text = if (language == Language.BENGALI)
-                                    "GitHub-এ নতুন আপডেট এসেছে। আগে অ্যাপ আপডেট করুন — আপডেট করার পরেই লগইন অপশন চালু হবে।"
-                                else
-                                    "A new update is on GitHub. Update Now first — login unlocks right after updating.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            if (pendingUpdate.releaseNotes.isNotBlank()) {
-                                Text(
-                                    text = pendingUpdate.releaseNotes,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    fontWeight = FontWeight.Medium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 3
-                                )
-                            }
-                        }
-                    }
-
-                    // THE LOGIN BUTTON CONVERTS TO "Update Now" UNTIL UPDATED
+                    // Login button transforms cleanly into "Update Now" until updated
                     Card(
                         onClick = { startPendingUpdateNow(pendingUpdate) },
                         modifier = Modifier
@@ -593,7 +574,7 @@ fun AuthScreen(
                             .testTag("auth_update_now_btn"),
                         shape = RoundedCornerShape(18.dp),
                         colors = CardDefaults.cardColors(
-                            containerColor = if (downloadedApk != null) EmeraldPrimary else NegativeRed
+                            containerColor = NegativeRed
                         ),
                         elevation = CardDefaults.cardElevation(defaultElevation = 4.dp, pressedElevation = 1.dp),
                         enabled = !isDownloadingUpdate && !isInstallingUpdate
@@ -611,7 +592,7 @@ fun AuthScreen(
                                     .background(Color.White.copy(alpha = 0.2f)),
                                 contentAlignment = Alignment.Center
                             ) {
-                                if (isDownloadingUpdate || isInstallingUpdate) {
+                                if (isDownloadingUpdate || isInstallingUpdate || (autoInstallWhenApkReady && pendingUpdate.apkDownloadUrl.isNullOrBlank())) {
                                     CircularProgressIndicator(
                                         modifier = Modifier.size(24.dp),
                                         strokeWidth = 2.5.dp,
@@ -619,7 +600,7 @@ fun AuthScreen(
                                     )
                                 } else {
                                     Icon(
-                                        imageVector = if (downloadedApk != null) Icons.Default.InstallMobile else Icons.Default.Download,
+                                        imageVector = Icons.Default.SystemUpdate,
                                         contentDescription = "Update Now",
                                         tint = Color.White,
                                         modifier = Modifier.size(26.dp)
@@ -630,34 +611,31 @@ fun AuthScreen(
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = when {
-                                        isDownloadingUpdate -> if (language == Language.BENGALI) "আপডেট ডাউনলোড হচ্ছে..." else "Downloading Update..."
-                                        isInstallingUpdate -> if (language == Language.BENGALI) "ইনস্টলার খোলা হচ্ছে..." else "Opening Installer..."
-                                        pendingUpdate.apkDownloadUrl.isNullOrBlank() -> if (language == Language.BENGALI) {
-                                            if (autoInstallWhenApkReady) "APK তৈরি হচ্ছে (অটো আপডেট হবে)..." else "নতুন আপডেট তৈরি হচ্ছে (চেক করুন)"
-                                        } else {
-                                            if (autoInstallWhenApkReady) "Building APK (Auto-updating soon)..." else "Update Building on GitHub..."
-                                        }
-                                        downloadedApk != null -> if (language == Language.BENGALI) "এখনই ইনস্টল করুন" else "Install Update Now"
-                                        else -> if (language == Language.BENGALI) "Update Now • এখনই আপডেট করুন" else "Update Now"
+                                        isDownloadingUpdate -> if (language == Language.BENGALI) "আপডেট ডাউনলোড হচ্ছে..." else "Downloading..."
+                                        isInstallingUpdate -> if (language == Language.BENGALI) "ইনস্টল হচ্ছে..." else "Installing..."
+                                        else -> "Update Now"
                                     },
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.ExtraBold,
                                     color = Color.White
                                 )
                                 Text(
-                                    text = if (language == Language.BENGALI)
-                                        "আপডেট সম্পন্ন হলেই গুগল লগইন অপশন চালু হবে"
-                                    else
-                                        "Sign-In unlocks after installing this update",
+                                    text = if (isDownloadingUpdate && totalBytes > 0) {
+                                        "${((downloadedBytes.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f) * 100).toInt()}% (${formatAuthBytes(downloadedBytes)} / ${formatAuthBytes(totalBytes)})"
+                                    } else if (autoInstallWhenApkReady && pendingUpdate.apkDownloadUrl.isNullOrBlank()) {
+                                        if (language == Language.BENGALI) "নতুন আপডেট তৈরি হচ্ছে, অটো ইনস্টল হবে..." else "Preparing update, installing automatically..."
+                                    } else {
+                                        if (language == Language.BENGALI) "আপডেট করার পর লগইন অপশন চালু হবে" else "Login unlocks right after updating"
+                                    },
                                     style = MaterialTheme.typography.bodySmall,
                                     color = Color.White.copy(alpha = 0.9f)
                                 )
                             }
                             Icon(
-                                imageVector = Icons.Default.Lock,
+                                imageVector = Icons.Default.ChevronRight,
                                 contentDescription = null,
                                 tint = Color.White.copy(alpha = 0.85f),
-                                modifier = Modifier.size(22.dp)
+                                modifier = Modifier.size(24.dp)
                             )
                         }
                     }
@@ -666,33 +644,23 @@ fun AuthScreen(
                         val progress = if (totalBytes > 0) {
                             (downloadedBytes.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f)
                         } else 0f
-                        Column(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            if (totalBytes > 0) {
-                                LinearProgressIndicator(
-                                    progress = { progress },
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(8.dp)
-                                        .clip(RoundedCornerShape(4.dp)),
-                                    color = EmeraldPrimary
-                                )
-                                Text(
-                                    text = "${(progress * 100).toInt()}% (${formatAuthBytes(downloadedBytes)} / ${formatAuthBytes(totalBytes)})",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            } else {
-                                LinearProgressIndicator(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(8.dp)
-                                        .clip(RoundedCornerShape(4.dp)),
-                                    color = EmeraldPrimary
-                                )
-                            }
+                        if (totalBytes > 0) {
+                            LinearProgressIndicator(
+                                progress = { progress },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(6.dp)
+                                    .clip(RoundedCornerShape(3.dp)),
+                                color = EmeraldPrimary
+                            )
+                        } else {
+                            LinearProgressIndicator(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(6.dp)
+                                    .clip(RoundedCornerShape(3.dp)),
+                                color = EmeraldPrimary
+                            )
                         }
                     }
 
@@ -705,95 +673,8 @@ fun AuthScreen(
                             modifier = Modifier.fillMaxWidth()
                         )
                     }
-
-                    if (downloadedApk != null && !isDownloadingUpdate && !isInstallingUpdate) {
-                        TextButton(
-                            onClick = {
-                                GitHubUpdateService.clearDownloadedApks(context)
-                                downloadedApk = null
-                                errorMessage = null
-                                startPendingUpdateNow(pendingUpdate)
-                            },
-                            modifier = Modifier
-                                .align(Alignment.CenterHorizontally)
-                                .testTag("auth_redownload_apk_btn")
-                        ) {
-                            Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = if (language == Language.BENGALI)
-                                    "ইনস্টল না হলে নতুন করে ডাউনলোড করুন"
-                                else
-                                    "Re-download Update APK",
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        }
-                    }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        OutlinedButton(
-                            onClick = onCheckForUpdate,
-                            enabled = !isCheckingUpdate && !isDownloadingUpdate && !isInstallingUpdate,
-                            shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(48.dp)
-                        ) {
-                            Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(if (language == Language.BENGALI) "পুনরায় চেক" else "Check Again", fontSize = 12.sp)
-                        }
-                        OutlinedButton(
-                            onClick = { GitHubUpdateService.openReleaseInBrowser(context, pendingUpdate.htmlUrl) },
-                            enabled = !isDownloadingUpdate && !isInstallingUpdate,
-                            shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(48.dp)
-                        ) {
-                            Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(if (language == Language.BENGALI) "GitHub রিলিজ" else "GitHub Page", fontSize = 12.sp)
-                        }
-                    }
                 } else {
-                    if (justUpdatedNotice) {
-                        Surface(
-                            shape = RoundedCornerShape(14.dp),
-                            color = PositiveGreen.copy(alpha = 0.12f),
-                            border = BorderStroke(1.dp, PositiveGreen.copy(alpha = 0.4f)),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("auth_just_updated_banner")
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.CheckCircle,
-                                    contentDescription = null,
-                                    tint = PositiveGreen,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                                Spacer(modifier = Modifier.width(10.dp))
-                                Text(
-                                    text = if (language == Language.BENGALI)
-                                        "আপডেট সম্পন্ন হয়েছে (v${BuildConfig.VERSION_NAME}) — এখন গুগল দিয়ে লগইন করুন!"
-                                    else
-                                        "Update complete (v${BuildConfig.VERSION_NAME}) — sign in with Google below!",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = PositiveGreen
-                                )
-                            }
-                        }
-                    }
-                    // PRIMARY SIGN-IN BUTTON: "গুগল দিয়ে প্রবেশ করুন" (Available when app is up to date)
+                    // PRIMARY SIGN-IN BUTTON: "গুগল দিয়ে প্রবেশ করুন" (Shown automatically when up to date)
                     Card(
                         onClick = {
                             isLoading = true
@@ -878,133 +759,6 @@ fun AuthScreen(
                                 contentDescription = null,
                                 tint = Color.White.copy(alpha = 0.8f),
                                 modifier = Modifier.size(24.dp)
-                            )
-                        }
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(12.dp))
-
-                // App Version Badge & Manual GitHub Update Check
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text(
-                                text = if (language == Language.BENGALI)
-                                    "ভার্সন: v${BuildConfig.VERSION_NAME} (#${BuildConfig.VERSION_CODE})"
-                                else
-                                    "Version: v${BuildConfig.VERSION_NAME} (#${BuildConfig.VERSION_CODE})",
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.testTag("auth_version_label")
-                            )
-
-                            OutlinedButton(
-                                onClick = onCheckForUpdate,
-                                enabled = !isCheckingUpdate,
-                                shape = RoundedCornerShape(10.dp),
-                                modifier = Modifier.testTag("auth_check_update_btn")
-                            ) {
-                                if (isCheckingUpdate) {
-                                    CircularProgressIndicator(
-                                        modifier = Modifier.size(14.dp),
-                                        strokeWidth = 2.dp
-                                    )
-                                } else {
-                                    Icon(
-                                        imageVector = Icons.Default.SystemUpdate,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                }
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(
-                                    text = if (language == Language.BENGALI) "আপডেট চেক" else "Check Update",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-                        }
-
-                        if (!updateCheckNotice.isNullOrBlank()) {
-                            Spacer(modifier = Modifier.height(6.dp))
-                            Text(
-                                text = updateCheckNotice,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = EmeraldPrimary,
-                                textAlign = TextAlign.Center
-                            )
-                        } else if (liveDiagnostics?.latestCommit != null) {
-                            Spacer(modifier = Modifier.height(6.dp))
-                            Surface(
-                                shape = RoundedCornerShape(10.dp),
-                                color = AmberSecondary.copy(alpha = 0.12f),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.NotificationsActive,
-                                        contentDescription = null,
-                                        tint = AmberSecondary,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Text(
-                                        text = if (language == Language.BENGALI)
-                                            "GitHub Push (${liveDiagnostics.latestCommit.sha.take(7)}): ${liveDiagnostics.latestCommit.message}"
-                                        else
-                                            "GitHub Push (${liveDiagnostics.latestCommit.sha.take(7)}): ${liveDiagnostics.latestCommit.message}",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                        maxLines = 2
-                                    )
-                                }
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.height(8.dp))
-
-                        Button(
-                            onClick = onOpenUpdateTab,
-                            shape = RoundedCornerShape(10.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = AmberSecondary.copy(alpha = 0.16f),
-                                contentColor = AmberSecondary
-                            ),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(48.dp)
-                                .testTag("auth_open_update_tab_btn")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.SystemUpdate,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = if (language == Language.BENGALI)
-                                    "অ্যাপ আপডেট ট্যাব দেখুন"
-                                else
-                                    "Open App Update Tab",
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.Bold
                             )
                         }
                     }

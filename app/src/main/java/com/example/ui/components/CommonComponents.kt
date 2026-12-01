@@ -383,25 +383,23 @@ fun NavigationTabRow(
     selectedTabIndex: Int,
     onTabSelected: (Int) -> Unit,
     language: Language,
-    isAdmin: Boolean = true,
-    hasPendingUpdate: Boolean = false
+    isAdmin: Boolean = true
 ) {
     val tabs = if (language == Language.ENGLISH) {
         if (isAdmin) {
-            listOf("Overview", "Daily Meals", "Bazaar", "Joma Tk", "Rice Stock", "Utilities", "Reports & Share", "Admin Log", "App Update")
+            listOf("Overview", "Daily Meals", "Bazaar", "Joma Tk", "Rice Stock", "Utilities", "Reports & Share", "Admin Log")
         } else {
-            listOf("Overview", "Daily Meals", "Bazaar", "Joma Tk", "Rice Stock", "Utilities", "App Update")
+            listOf("Overview", "Daily Meals", "Bazaar", "Joma Tk", "Rice Stock", "Utilities")
         }
     } else {
         if (isAdmin) {
-            listOf("ওভারভিউ", "দৈনিক মিল", "বাজার খরচ", "জমা টাকা", "চাউলের স্টক", "ইউটিলিটি", "রিপোর্ট ও শেয়ার", "অ্যাডমিন লগ", "অ্যাপ আপডেট")
+            listOf("ওভারভিউ", "দৈনিক মিল", "বাজার খরচ", "জমা টাকা", "চাউলের স্টক", "ইউটিলিটি", "রিপোর্ট ও শেয়ার", "অ্যাডমিন লগ")
         } else {
-            listOf("ওভারভিউ", "দৈনিক মিল", "বাজার খরচ", "জমা টাকা", "চাউলের স্টক", "ইউটিলিটি", "অ্যাপ আপডেট")
+            listOf("ওভারভিউ", "দৈনিক মিল", "বাজার খরচ", "জমা টাকা", "চাউলের স্টক", "ইউটিলিটি")
         }
     }
 
     val safeSelectedIndex = selectedTabIndex.coerceIn(0, (tabs.size - 1).coerceAtLeast(0))
-    val updateTabIndex = tabs.lastIndex
 
     ScrollableTabRow(
         selectedTabIndex = safeSelectedIndex,
@@ -413,24 +411,13 @@ fun NavigationTabRow(
                 selected = safeSelectedIndex == index,
                 onClick = { onTabSelected(index) },
                 text = {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            text = title,
-                            fontWeight = if (selectedTabIndex == index) FontWeight.Bold else FontWeight.Normal,
-                            fontSize = 13.sp
-                        )
-                        if (index == updateTabIndex && hasPendingUpdate) {
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Box(
-                                modifier = Modifier
-                                    .size(8.dp)
-                                    .clip(CircleShape)
-                                    .background(MaterialTheme.colorScheme.error)
-                            )
-                        }
-                    }
+                    Text(
+                        text = title,
+                        fontWeight = if (selectedTabIndex == index) FontWeight.Bold else FontWeight.Normal,
+                        fontSize = 13.sp
+                    )
                 },
-                modifier = Modifier.testTag(if (index == updateTabIndex) "tab_app_update" else "tab_${index}")
+                modifier = Modifier.testTag("tab_${index}")
             )
         }
     }
