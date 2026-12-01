@@ -29,7 +29,8 @@ data class GitHubReleaseInfo(
     val apkDownloadUrl: String?,
     val apkFileName: String?,
     val apkSizeBytes: Long,
-    val commitSha: String = ""
+    val commitSha: String = "",
+    val apkApiAssetUrl: String? = null
 )
 
 sealed interface UpdateCheckResult {
@@ -81,7 +82,9 @@ object GitHubUpdateService {
     private const val KEY_REQUIRED_APK_NAME = "required_apk_name"
     private const val KEY_REQUIRED_APK_SIZE = "required_apk_size"
     private const val KEY_REQUIRED_COMMIT_SHA = "required_commit_sha"
+    private const val KEY_REQUIRED_APK_API_URL = "required_apk_api_url"
     private const val KEY_GITHUB_TOKEN = "github_api_token"
+    private const val TOKEN_PLACEHOLDER = "YOUR_GITHUB_READONLY_TOKEN"
 
     private val apiClient by lazy {
         OkHttpClient.Builder()
@@ -162,21 +165,22 @@ object GitHubUpdateService {
         return !remote.startsWith(local, ignoreCase = true) && !local.startsWith(remote, ignoreCase = true)
     }
 
-    internal fun findVersionJsonAssetUrl(releaseJson: String): String? {
+    internal fun findVersionJsonAssetUrls(releaseJson: String): Pair<String?, String?> {
         return try {
             val json = JSONObject(releaseJson)
-            val assets = json.optJSONArray("assets") ?: return null
+            val assets = json.optJSONArray("assets") ?: return Pair(null, null)
             for (i in 0 until assets.length()) {
                 val asset = assets.optJSONObject(i) ?: continue
                 val name = asset.optString("name", "")
                 if (name.equals("version.json", ignoreCase = true)) {
-                    val url = asset.optString("browser_download_url", "")
-                    if (url.isNotBlank()) return url
+                    val browserUrl = asset.optString("browser_download_url", "").ifBlank { null }
+                    val apiUrl = asset.optString("url", "").ifBlank { null }
+                    if (browserUrl != null || apiUrl != null) return Pair(browserUrl, apiUrl)
                 }
             }
-            null
+            Pair(null, null)
         } catch (_: Exception) {
-            null
+            Pair(null, null)
         }
     }
 
@@ -204,6 +208,7 @@ object GitHubUpdateService {
             }
 
             var apkUrl: String? = null
+            var apkApiUrl: String? = null
             var apkName: String? = null
             var apkSize = 0L
 
@@ -213,9 +218,11 @@ object GitHubUpdateService {
                     val asset = assets.optJSONObject(i) ?: continue
                     val name = asset.optString("name", "")
                     val url = asset.optString("browser_download_url", "")
-                    if (name.endsWith(".apk", ignoreCase = true) && url.isNotBlank()) {
+                    val apiUrl = asset.optString("url", "").ifBlank { null }
+                    if (name.endsWith(".apk", ignoreCase = true) && (url.isNotBlank() || apiUrl != null)) {
                         if (apkUrl == null || name.contains("release", ignoreCase = true)) {
-                            apkUrl = url
+                            apkUrl = url.ifBlank { apiUrl }
+                            apkApiUrl = apiUrl
                             apkName = name
                             apkSize = asset.optLong("size", 0L)
                         }
@@ -233,7 +240,8 @@ object GitHubUpdateService {
                 publishedAt = json.optString("published_at", ""),
                 apkDownloadUrl = apkUrl,
                 apkFileName = apkName,
-                apkSizeBytes = apkSize
+                apkSizeBytes = apkSize,
+                apkApiAssetUrl = apkApiUrl
             )
         } catch (e: Exception) {
             Log.e(TAG, "Failed to parse GitHub release JSON", e)
@@ -310,7 +318,8 @@ object GitHubUpdateService {
             apkDownloadUrl = prefs.getString(KEY_REQUIRED_APK_URL, null),
             apkFileName = prefs.getString(KEY_REQUIRED_APK_NAME, null),
             apkSizeBytes = prefs.getLong(KEY_REQUIRED_APK_SIZE, 0L),
-            commitSha = cachedCommitSha
+            commitSha = cachedCommitSha,
+            apkApiAssetUrl = prefs.getString(KEY_REQUIRED_APK_API_URL, null)
         )
     }
 
@@ -328,6 +337,7 @@ object GitHubUpdateService {
             .putString(KEY_REQUIRED_APK_NAME, release.apkFileName)
             .putLong(KEY_REQUIRED_APK_SIZE, release.apkSizeBytes)
             .putString(KEY_REQUIRED_COMMIT_SHA, release.commitSha)
+            .putString(KEY_REQUIRED_APK_API_URL, release.apkApiAssetUrl)
             .apply()
     }
 
@@ -343,7 +353,10 @@ object GitHubUpdateService {
 
     fun getGitHubToken(context: Context): String {
         val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        return prefs.getString(KEY_GITHUB_TOKEN, "")?.trim().orEmpty()
+        val localToken = prefs.getString(KEY_GITHUB_TOKEN, "")?.trim().orEmpty()
+        if (localToken.isNotBlank()) return localToken
+        val buildToken = BuildConfig.GITHUB_UPDATE_TOKEN.trim()
+        return if (buildToken.isNotBlank() && buildToken != TOKEN_PLACEHOLDER) buildToken else ""
     }
 
     fun clearCachedUpdate(context: Context) {
@@ -404,9 +417,10 @@ object GitHubUpdateService {
 
                 var parsedRelease: GitHubReleaseInfo? = null
                 if (!releaseJsonBody.isNullOrBlank()) {
-                    val versionJsonUrl = findVersionJsonAssetUrl(releaseJsonBody!!)
-                    val versionJsonText = if (!versionJsonUrl.isNullOrBlank()) {
-                        fetchSmallText(versionJsonUrl, token)
+                    val (browserVerUrl, apiVerUrl) = findVersionJsonAssetUrls(releaseJsonBody!!)
+                    val targetVerUrl = if (token.isNotBlank() && !apiVerUrl.isNullOrBlank()) apiVerUrl else browserVerUrl
+                    val versionJsonText = if (!targetVerUrl.isNullOrBlank()) {
+                        fetchSmallText(targetVerUrl, if (targetVerUrl == apiVerUrl) token else "")
                     } else null
                     parsedRelease = parseReleaseJson(releaseJsonBody!!, versionJsonText)
                 }
@@ -455,7 +469,8 @@ object GitHubUpdateService {
                         apkDownloadUrl = parsedRelease?.apkDownloadUrl,
                         apkFileName = parsedRelease?.apkFileName,
                         apkSizeBytes = parsedRelease?.apkSizeBytes ?: 0L,
-                        commitSha = latestCommit.sha
+                        commitSha = latestCommit.sha,
+                        apkApiAssetUrl = parsedRelease?.apkApiAssetUrl
                     )
                     saveCachedUpdate(context, pendingRelease)
                     val diag = GitHubLiveDiagnostics(
@@ -641,6 +656,7 @@ object GitHubUpdateService {
                 .header("User-Agent", "MessMate-Android/${BuildConfig.VERSION_NAME}")
             if (token.isNotBlank()) {
                 builder.header("Authorization", "Bearer $token")
+                builder.header("Accept", "application/octet-stream")
             }
             apiClient.newCall(builder.build()).execute().use { resp ->
                 if (resp.isSuccessful) resp.body?.string() else null
@@ -678,8 +694,12 @@ object GitHubUpdateService {
         release: GitHubReleaseInfo,
         onProgress: (downloadedBytes: Long, totalBytes: Long) -> Unit
     ): Result<File> = withContext(Dispatchers.IO) {
-        val downloadUrl = release.apkDownloadUrl
-            ?: return@withContext Result.failure(IllegalStateException("APK asset missing in release"))
+        val token = getGitHubToken(context)
+        val useApiAsset = token.isNotBlank() && !release.apkApiAssetUrl.isNullOrBlank()
+        val downloadUrl = if (useApiAsset) release.apkApiAssetUrl else release.apkDownloadUrl
+        if (downloadUrl.isNullOrBlank()) {
+            return@withContext Result.failure(IllegalStateException("APK asset missing in release"))
+        }
 
         val updatesDir = File(context.cacheDir, "updates").apply { mkdirs() }
         updatesDir.listFiles()?.forEach { file ->
@@ -692,10 +712,14 @@ object GitHubUpdateService {
         val finalFile = File(updatesDir, "messmate-${release.versionName}.apk")
 
         try {
-            val request = Request.Builder()
+            val reqBuilder = Request.Builder()
                 .url(downloadUrl)
                 .header("User-Agent", "MessMate-Android/${BuildConfig.VERSION_NAME}")
-                .build()
+            if (useApiAsset) {
+                reqBuilder.header("Authorization", "Bearer $token")
+                reqBuilder.header("Accept", "application/octet-stream")
+            }
+            val request = reqBuilder.build()
 
             downloadClient.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) {

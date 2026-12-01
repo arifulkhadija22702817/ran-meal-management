@@ -78,6 +78,7 @@ class GitHubUpdateServiceTest {
                 },
                 {
                   "name": "app-debug.apk",
+                  "url": "https://api.github.com/repos/arifulkhadija22702817/ran-meal-management/releases/assets/998877",
                   "browser_download_url": "https://github.com/example/app-debug.apk",
                   "size": 12582912
                 }
@@ -93,6 +94,10 @@ class GitHubUpdateServiceTest {
         assertEquals("1.0.12", parsed.versionName)
         assertEquals(12, parsed.versionCode)
         assertEquals("https://github.com/example/app-debug.apk", parsed.apkDownloadUrl)
+        assertEquals(
+            "https://api.github.com/repos/arifulkhadija22702817/ran-meal-management/releases/assets/998877",
+            parsed.apkApiAssetUrl
+        )
         assertEquals("app-debug.apk", parsed.apkFileName)
         assertEquals(12582912L, parsed.apkSizeBytes)
         assertEquals("Fix meal calculation and add GitHub update gate", parsed.releaseNotes)

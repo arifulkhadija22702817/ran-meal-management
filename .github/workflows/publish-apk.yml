@@ -51,6 +51,7 @@ jobs:
           DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
           GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
           OTP_EMAIL_WEBHOOK_URL: ${{ secrets.OTP_EMAIL_WEBHOOK_URL }}
+          GITHUB_UPDATE_TOKEN: ${{ secrets.GITHUB_UPDATE_TOKEN }}
           FIREBASE_SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
           CI_VERSION_CODE: ${{ github.run_number }}
           CI_VERSION_NAME: 1.0.${{ github.run_number }}
@@ -61,12 +62,19 @@ jobs:
             echo "firebase_enabled=false" >> "$GITHUB_OUTPUT"
           fi
 
+          : > .env
           CLEAN_WEBHOOK=$(printf '%s' "$OTP_EMAIL_WEBHOOK_URL" | tr -d '[:space:]"')
           if [ -n "$CLEAN_WEBHOOK" ]; then
             echo "OTP_EMAIL_WEBHOOK_URL configured from GitHub Secrets (length: ${#CLEAN_WEBHOOK})."
-            printf 'OTP_EMAIL_WEBHOOK_URL=%s\n' "$CLEAN_WEBHOOK" > .env
+            printf 'OTP_EMAIL_WEBHOOK_URL="%s"\n' "$CLEAN_WEBHOOK" >> .env
           else
             echo "::warning::OTP_EMAIL_WEBHOOK_URL GitHub Secret is NOT set! Add it in GitHub Repo Settings -> Secrets -> Actions."
+          fi
+
+          CLEAN_GH_TOKEN=$(printf '%s' "$GITHUB_UPDATE_TOKEN" | tr -d '[:space:]"')
+          if [ -n "$CLEAN_GH_TOKEN" ]; then
+            echo "GITHUB_UPDATE_TOKEN configured from GitHub Secrets (length: ${#CLEAN_GH_TOKEN})."
+            printf 'GITHUB_UPDATE_TOKEN="%s"\n' "$CLEAN_GH_TOKEN" >> .env
           fi
 
           if [ ! -f app/google-services.json ]; then
