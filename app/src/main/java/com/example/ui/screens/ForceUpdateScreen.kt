@@ -480,6 +480,27 @@ fun ForceUpdateScreen(
                     Spacer(modifier = Modifier.height(14.dp))
                 }
 
+                if (release.apkDownloadUrl.isNullOrBlank() && !isDownloading) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = AmberSecondary.copy(alpha = 0.14f),
+                        border = BorderStroke(1.dp, AmberSecondary.copy(alpha = 0.45f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = if (language == Language.BENGALI)
+                                "GitHub-এ নতুন কোড পুশ হয়েছে! APK বিল্ড সম্পন্ন হলেই 'পুনরায় চেক' চাপলে সরাসরি ইন-অ্যাপ ডাউনলোড চালু হবে।"
+                            else
+                                "New code was pushed to GitHub! Once the APK build finishes, tap 'Check Again' to download in-app.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.padding(12.dp)
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(12.dp))
+                }
+
                 // Unknown Sources Permission Notice
                 if (needsInstallPermission && !isDownloading) {
                     Surface(

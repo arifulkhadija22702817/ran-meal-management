@@ -110,4 +110,42 @@ class GitHubUpdateServiceTest {
 
         assertNull(GitHubUpdateService.parseReleaseJson(draftJson))
     }
+
+    @Test
+    fun testCommitShaComparison() {
+        assertTrue(GitHubUpdateService.isCommitShaNewer("abc1234", "def567890123"))
+        assertFalse(GitHubUpdateService.isCommitShaNewer("abc1234", "abc123456789"))
+        assertFalse(GitHubUpdateService.isCommitShaNewer("", "def567890123"))
+    }
+
+    @Test
+    fun testParseFirstReleaseFromArrayAndLatestCommit() {
+        val releasesArray = """
+            [
+              {"tag_name": "v1.0.20", "draft": true, "assets": []},
+              {"tag_name": "v1.0.19", "draft": false, "name": "MessMate v1.0.19", "assets": []}
+            ]
+        """.trimIndent()
+        val firstNonDraft = GitHubUpdateService.parseFirstReleaseFromArray(releasesArray)
+        assertNotNull(firstNonDraft)
+        val parsedRelease = GitHubUpdateService.parseReleaseJson(firstNonDraft!!)
+        assertEquals("v1.0.19", parsedRelease?.tagName)
+
+        val commitsArray = """
+            [
+              {
+                "sha": "9f8e7d6c5b4a",
+                "html_url": "https://github.com/arifulkhadija22702817/ran-meal-management/commit/9f8e7d6c5b4a",
+                "commit": {
+                  "message": "Add mandatory GitHub update gate\n\nDetails here",
+                  "committer": { "date": "2026-12-01T01:00:00Z" }
+                }
+              }
+            ]
+        """.trimIndent()
+        val commit = GitHubUpdateService.parseLatestCommitJson(commitsArray)
+        assertNotNull(commit)
+        assertEquals("9f8e7d6c5b4a", commit!!.sha)
+        assertEquals("Add mandatory GitHub update gate", commit.message)
+    }
 }

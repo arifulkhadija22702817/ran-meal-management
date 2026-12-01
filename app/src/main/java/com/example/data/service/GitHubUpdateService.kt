@@ -12,6 +12,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
@@ -27,14 +28,26 @@ data class GitHubReleaseInfo(
     val publishedAt: String,
     val apkDownloadUrl: String?,
     val apkFileName: String?,
-    val apkSizeBytes: Long
+    val apkSizeBytes: Long,
+    val commitSha: String = ""
 )
 
 sealed interface UpdateCheckResult {
-    data object UpToDate : UpdateCheckResult
+    data class UpToDate(val latestVersionName: String = BuildConfig.VERSION_NAME) : UpdateCheckResult
     data class UpdateRequired(val release: GitHubReleaseInfo) : UpdateCheckResult
-    data class CheckFailed(val message: String) : UpdateCheckResult
+    data class NoReleasePublishedYet(val shortCommitSha: String, val commitMessage: String) : UpdateCheckResult
+    data class CheckFailed(
+        val message: String,
+        val isRepoPrivateOrMissing: Boolean = false
+    ) : UpdateCheckResult
 }
+
+data class GitHubCommitSummary(
+    val sha: String,
+    val message: String,
+    val htmlUrl: String,
+    val date: String
+)
 
 object GitHubUpdateService {
     private const val TAG = "GitHubUpdateService"
@@ -49,6 +62,7 @@ object GitHubUpdateService {
     private const val KEY_REQUIRED_APK_URL = "required_apk_url"
     private const val KEY_REQUIRED_APK_NAME = "required_apk_name"
     private const val KEY_REQUIRED_APK_SIZE = "required_apk_size"
+    private const val KEY_REQUIRED_COMMIT_SHA = "required_commit_sha"
 
     private val apiClient by lazy {
         OkHttpClient.Builder()
@@ -74,13 +88,11 @@ object GitHubUpdateService {
 
     fun extractVersionCodeFromTag(tagName: String): Int {
         val clean = extractVersionName(tagName)
-        // Matches CI tag format like 1.0.42 -> 42
         val parts = clean.split(".")
         if (parts.size >= 3) {
             val patch = parts[2].takeWhile { it.isDigit() }.toIntOrNull()
             if (patch != null && patch > 0) return patch
         }
-        // Matches single-integer tags like v42
         val single = clean.takeWhile { it.isDigit() }.toIntOrNull()
         return if (parts.size == 1 && single != null && single > 0) single else 0
     }
@@ -122,6 +134,13 @@ object GitHubUpdateService {
             }
         }
         return compareSemanticVersions(remoteVersionName, currentVersionName) > 0
+    }
+
+    fun isCommitShaNewer(currentCommitSha: String, remoteCommitSha: String): Boolean {
+        val local = currentCommitSha.trim()
+        val remote = remoteCommitSha.trim()
+        if (local.isBlank() || remote.isBlank()) return false
+        return !remote.startsWith(local, ignoreCase = true) && !local.startsWith(remote, ignoreCase = true)
     }
 
     internal fun findVersionJsonAssetUrl(releaseJson: String): String? {
@@ -176,7 +195,6 @@ object GitHubUpdateService {
                     val name = asset.optString("name", "")
                     val url = asset.optString("browser_download_url", "")
                     if (name.endsWith(".apk", ignoreCase = true) && url.isNotBlank()) {
-                        // Prefer release APK if multiple APKs are attached
                         if (apkUrl == null || name.contains("release", ignoreCase = true)) {
                             apkUrl = url
                             apkName = name
@@ -204,19 +222,59 @@ object GitHubUpdateService {
         }
     }
 
+    fun parseFirstReleaseFromArray(releasesArrayJson: String): String? {
+        return try {
+            val arr = JSONArray(releasesArrayJson)
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                if (!obj.optBoolean("draft", false)) {
+                    return obj.toString()
+                }
+            }
+            null
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    fun parseLatestCommitJson(commitsArrayJson: String): GitHubCommitSummary? {
+        return try {
+            val arr = JSONArray(commitsArrayJson)
+            if (arr.length() == 0) return null
+            val first = arr.optJSONObject(0) ?: return null
+            val sha = first.optString("sha", "").trim()
+            if (sha.isBlank()) return null
+            val commitObj = first.optJSONObject("commit")
+            val message = commitObj?.optString("message", "")?.lineSequence()?.firstOrNull()?.trim().orEmpty()
+            val date = commitObj?.optJSONObject("committer")?.optString("date", "").orEmpty()
+            val htmlUrl = first.optString("html_url", "https://github.com/${BuildConfig.GITHUB_REPO}")
+            GitHubCommitSummary(
+                sha = sha,
+                message = message,
+                htmlUrl = htmlUrl,
+                date = date
+            )
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     fun getCachedRequiredUpdate(context: Context): GitHubReleaseInfo? {
         val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val cachedTag = prefs.getString(KEY_REQUIRED_TAG, null) ?: return null
         val cachedVersionCode = prefs.getInt(KEY_REQUIRED_VERSION_CODE, 0)
         val cachedVersionName = prefs.getString(KEY_REQUIRED_VERSION_NAME, "") ?: ""
+        val cachedCommitSha = prefs.getString(KEY_REQUIRED_COMMIT_SHA, "") ?: ""
 
-        val stillNeedsUpdate = isRemoteVersionNewer(
+        val versionStillNewer = isRemoteVersionNewer(
             currentVersionCode = BuildConfig.VERSION_CODE,
             currentVersionName = BuildConfig.VERSION_NAME,
             remoteVersionCode = cachedVersionCode,
             remoteVersionName = cachedVersionName
         )
-        if (!stillNeedsUpdate) {
+        val commitStillNewer = isCommitShaNewer(BuildConfig.GIT_COMMIT_SHA, cachedCommitSha)
+
+        if (!versionStillNewer && !commitStillNewer) {
             clearCachedUpdate(context)
             return null
         }
@@ -232,7 +290,8 @@ object GitHubUpdateService {
             publishedAt = prefs.getString(KEY_REQUIRED_PUBLISHED_AT, "") ?: "",
             apkDownloadUrl = prefs.getString(KEY_REQUIRED_APK_URL, null),
             apkFileName = prefs.getString(KEY_REQUIRED_APK_NAME, null),
-            apkSizeBytes = prefs.getLong(KEY_REQUIRED_APK_SIZE, 0L)
+            apkSizeBytes = prefs.getLong(KEY_REQUIRED_APK_SIZE, 0L),
+            commitSha = cachedCommitSha
         )
     }
 
@@ -249,6 +308,7 @@ object GitHubUpdateService {
             .putString(KEY_REQUIRED_APK_URL, release.apkDownloadUrl)
             .putString(KEY_REQUIRED_APK_NAME, release.apkFileName)
             .putLong(KEY_REQUIRED_APK_SIZE, release.apkSizeBytes)
+            .putString(KEY_REQUIRED_COMMIT_SHA, release.commitSha)
             .apply()
     }
 
@@ -260,60 +320,113 @@ object GitHubUpdateService {
     suspend fun checkForUpdate(context: Context): UpdateCheckResult = withContext(Dispatchers.IO) {
         val repo = BuildConfig.GITHUB_REPO.trim()
         if (repo.isBlank()) {
-            return@withContext UpdateCheckResult.UpToDate
+            return@withContext UpdateCheckResult.UpToDate()
         }
 
-        val url = "https://api.github.com/repos/$repo/releases/latest"
         try {
-            val request = Request.Builder()
-                .url(url)
-                .header("Accept", "application/vnd.github+json")
-                .header("User-Agent", "MessMate-Android/${BuildConfig.VERSION_NAME}")
-                .header("Cache-Control", "no-cache")
-                .build()
+            // 1. Check /releases/latest first
+            var releaseJsonBody: String? = null
+            var releasesHttpCode = 0
 
-            apiClient.newCall(request).execute().use { response ->
-                if (response.code == 404) {
-                    // No releases published yet on GitHub
-                    clearCachedUpdate(context)
-                    return@withContext UpdateCheckResult.UpToDate
+            executeGitHubGet("https://api.github.com/repos/$repo/releases/latest").use { response ->
+                releasesHttpCode = response.code
+                if (response.isSuccessful) {
+                    releaseJsonBody = response.body?.string()
                 }
-                if (!response.isSuccessful) {
-                    val cached = getCachedRequiredUpdate(context)
-                    return@withContext if (cached != null) {
-                        UpdateCheckResult.UpdateRequired(cached)
-                    } else {
-                        UpdateCheckResult.CheckFailed("GitHub HTTP ${response.code}")
+            }
+
+            // Fallback: if /releases/latest is 404, try listing /releases?per_page=1
+            if (releaseJsonBody == null && releasesHttpCode == 404) {
+                executeGitHubGet("https://api.github.com/repos/$repo/releases?per_page=1").use { response ->
+                    if (response.isSuccessful) {
+                        val arrBody = response.body?.string().orEmpty()
+                        releaseJsonBody = parseFirstReleaseFromArray(arrBody)
                     }
                 }
+            }
 
-                val body = response.body?.string().orEmpty()
-                val versionJsonUrl = findVersionJsonAssetUrl(body)
+            if (!releaseJsonBody.isNullOrBlank()) {
+                val versionJsonUrl = findVersionJsonAssetUrl(releaseJsonBody!!)
                 val versionJsonText = if (!versionJsonUrl.isNullOrBlank()) {
                     fetchSmallText(versionJsonUrl)
                 } else null
 
-                val release = parseReleaseJson(body, versionJsonText)
-                if (release == null) {
-                    clearCachedUpdate(context)
-                    return@withContext UpdateCheckResult.UpToDate
-                }
-
-                val needsUpdate = isRemoteVersionNewer(
-                    currentVersionCode = BuildConfig.VERSION_CODE,
-                    currentVersionName = BuildConfig.VERSION_NAME,
-                    remoteVersionCode = release.versionCode,
-                    remoteVersionName = release.versionName
-                )
-
-                if (needsUpdate) {
-                    saveCachedUpdate(context, release)
-                    UpdateCheckResult.UpdateRequired(release)
-                } else {
-                    clearCachedUpdate(context)
-                    UpdateCheckResult.UpToDate
+                val release = parseReleaseJson(releaseJsonBody!!, versionJsonText)
+                if (release != null) {
+                    val needsUpdate = isRemoteVersionNewer(
+                        currentVersionCode = BuildConfig.VERSION_CODE,
+                        currentVersionName = BuildConfig.VERSION_NAME,
+                        remoteVersionCode = release.versionCode,
+                        remoteVersionName = release.versionName
+                    )
+                    if (needsUpdate) {
+                        saveCachedUpdate(context, release)
+                        return@withContext UpdateCheckResult.UpdateRequired(release)
+                    }
                 }
             }
+
+            // 2. Also check latest GitHub commit on default branch
+            val (commitHttpCode, latestCommit) = fetchLatestCommit(repo)
+
+            if (latestCommit != null) {
+                // If this APK was built by GitHub CI (has GIT_COMMIT_SHA) and a newer commit was pushed, lock immediately!
+                if (isCommitShaNewer(BuildConfig.GIT_COMMIT_SHA, latestCommit.sha)) {
+                    val pendingRelease = GitHubReleaseInfo(
+                        tagName = "commit-${latestCommit.sha.take(7)}",
+                        versionName = "${BuildConfig.VERSION_NAME}+${latestCommit.sha.take(7)}",
+                        versionCode = BuildConfig.VERSION_CODE + 1,
+                        releaseTitle = "New GitHub Code Update",
+                        releaseNotes = latestCommit.message.ifBlank { "New commit pushed to GitHub." },
+                        htmlUrl = "https://github.com/$repo/releases",
+                        publishedAt = latestCommit.date,
+                        apkDownloadUrl = null,
+                        apkFileName = null,
+                        apkSizeBytes = 0L,
+                        commitSha = latestCommit.sha
+                    )
+                    saveCachedUpdate(context, pendingRelease)
+                    return@withContext UpdateCheckResult.UpdateRequired(pendingRelease)
+                }
+
+                // If no release has ever been published on GitHub yet (404 on releases, 200 on commits)
+                if (releaseJsonBody == null) {
+                    return@withContext UpdateCheckResult.NoReleasePublishedYet(
+                        shortCommitSha = latestCommit.sha.take(7),
+                        commitMessage = latestCommit.message
+                    )
+                }
+
+                clearCachedUpdate(context)
+                val parsedRelease = parseReleaseJson(releaseJsonBody!!)
+                return@withContext UpdateCheckResult.UpToDate(
+                    parsedRelease?.versionName ?: BuildConfig.VERSION_NAME
+                )
+            }
+
+            // 3. If both /releases and /commits returned 404 -> repo is Private or doesn't exist
+            if (releasesHttpCode == 404 && commitHttpCode == 404) {
+                val cached = getCachedRequiredUpdate(context)
+                if (cached != null) {
+                    return@withContext UpdateCheckResult.UpdateRequired(cached)
+                }
+                return@withContext UpdateCheckResult.CheckFailed(
+                    message = "GitHub repo returned 404 (private repo or unreachable)",
+                    isRepoPrivateOrMissing = true
+                )
+            }
+
+            if (releasesHttpCode !in 200..299 && releasesHttpCode != 404) {
+                val cached = getCachedRequiredUpdate(context)
+                return@withContext if (cached != null) {
+                    UpdateCheckResult.UpdateRequired(cached)
+                } else {
+                    UpdateCheckResult.CheckFailed("GitHub HTTP $releasesHttpCode")
+                }
+            }
+
+            clearCachedUpdate(context)
+            UpdateCheckResult.UpToDate()
         } catch (e: Exception) {
             Log.w(TAG, "GitHub update check failed: ${e.message}")
             val cached = getCachedRequiredUpdate(context)
@@ -322,6 +435,30 @@ object GitHubUpdateService {
             } else {
                 UpdateCheckResult.CheckFailed(e.localizedMessage ?: "Network error")
             }
+        }
+    }
+
+    private fun executeGitHubGet(url: String): okhttp3.Response {
+        val request = Request.Builder()
+            .url(url)
+            .header("Accept", "application/vnd.github+json")
+            .header("User-Agent", "MessMate-Android/${BuildConfig.VERSION_NAME}")
+            .header("Cache-Control", "no-cache")
+            .build()
+        return apiClient.newCall(request).execute()
+    }
+
+    private fun fetchLatestCommit(repo: String): Pair<Int, GitHubCommitSummary?> {
+        return try {
+            executeGitHubGet("https://api.github.com/repos/$repo/commits?per_page=1").use { response ->
+                val code = response.code
+                val summary = if (response.isSuccessful) {
+                    parseLatestCommitJson(response.body?.string().orEmpty())
+                } else null
+                Pair(code, summary)
+            }
+        } catch (_: Exception) {
+            Pair(0, null)
         }
     }
 
@@ -340,6 +477,7 @@ object GitHubUpdateService {
     }
 
     fun getDownloadedApkIfReady(context: Context, release: GitHubReleaseInfo): File? {
+        if (release.apkDownloadUrl.isNullOrBlank()) return null
         val updatesDir = File(context.cacheDir, "updates")
         val target = File(updatesDir, "messmate-${release.versionName}.apk")
         return if (target.exists() && target.length() > 1024 && isValidApkHeader(target)) {
@@ -370,7 +508,6 @@ object GitHubUpdateService {
             ?: return@withContext Result.failure(IllegalStateException("APK asset missing in release"))
 
         val updatesDir = File(context.cacheDir, "updates").apply { mkdirs() }
-        // Clean previous update APK files
         updatesDir.listFiles()?.forEach { file ->
             if (file.name.endsWith(".apk") || file.name.endsWith(".tmp")) {
                 file.delete()

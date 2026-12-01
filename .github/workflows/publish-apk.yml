@@ -152,10 +152,15 @@ jobs:
           COMMIT_MSG=$(git log -1 --pretty=%s 2>/dev/null || echo "MessMate latest update")
           INPUT_NOTES="${{ github.event.inputs.release_notes }}"
           if [ -n "$INPUT_NOTES" ]; then
-            echo "notes=$INPUT_NOTES" >> "$GITHUB_OUTPUT"
+            NOTES_VAL="$INPUT_NOTES"
           else
-            echo "notes=$COMMIT_MSG" >> "$GITHUB_OUTPUT"
+            NOTES_VAL="$COMMIT_MSG"
           fi
+          {
+            echo "notes<<RELEASE_NOTES_EOF"
+            printf '%s\n' "$NOTES_VAL"
+            echo "RELEASE_NOTES_EOF"
+          } >> "$GITHUB_OUTPUT"
 
       - name: Publish to GitHub Release (In-App Update Feed)
         uses: softprops/action-gh-release@v2

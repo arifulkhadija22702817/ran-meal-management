@@ -20,7 +20,9 @@ android {
     versionCode = System.getenv("CI_VERSION_CODE")?.toIntOrNull() ?: 1
     versionName = System.getenv("CI_VERSION_NAME") ?: "1.0"
 
+    val gitSha = System.getenv("GITHUB_SHA")?.trim()?.take(12) ?: ""
     buildConfigField("String", "GITHUB_REPO", "\"arifulkhadija22702817/ran-meal-management\"")
+    buildConfigField("String", "GIT_COMMIT_SHA", "\"$gitSha\"")
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }

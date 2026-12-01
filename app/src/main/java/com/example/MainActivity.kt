@@ -150,13 +150,24 @@ fun AppRoot() {
                     requiredUpdate = res.release
                     manualUpdateNotice = null
                 }
+                is UpdateCheckResult.NoReleasePublishedYet -> {
+                    requiredUpdate = null
+                    if (manual) {
+                        val msg = if (language == Language.BENGALI)
+                            "GitHub-এ নতুন কোড (${res.shortCommitSha}) আছে, কিন্তু এখনো APK Release পাবলিশ হয়নি। GitHub Actions ট্যাবে বিল্ড চলছে বা ব্যর্থ হয়েছে কিনা দেখুন।"
+                        else
+                            "New commit (${res.shortCommitSha}) found on GitHub, but no APK Release is published yet. Check GitHub Actions."
+                        manualUpdateNotice = msg
+                        viewModel.showMessage(msg)
+                    }
+                }
                 is UpdateCheckResult.UpToDate -> {
                     requiredUpdate = null
                     if (manual) {
                         val msg = if (language == Language.BENGALI)
-                            "অ্যাপটি সর্বশেষ ভার্সনে আছে (v${BuildConfig.VERSION_NAME})।"
+                            "অ্যাপটি সর্বশেষ ভার্সনে আছে (v${BuildConfig.VERSION_NAME}, GitHub: v${res.latestVersionName})।"
                         else
-                            "App is up to date (v${BuildConfig.VERSION_NAME})."
+                            "App is up to date (v${BuildConfig.VERSION_NAME}, GitHub: v${res.latestVersionName})."
                         manualUpdateNotice = msg
                         viewModel.showMessage(msg)
                     }
@@ -165,10 +176,17 @@ fun AppRoot() {
                     // Preserve any cached mandatory update lock if already detected
                     requiredUpdate = GitHubUpdateService.getCachedRequiredUpdate(appContext)
                     if (manual && requiredUpdate == null) {
-                        val msg = if (language == Language.BENGALI)
-                            "GitHub থেকে আপডেট যাচাই করা যায়নি: ${res.message}"
-                        else
-                            "Could not check GitHub updates: ${res.message}"
+                        val msg = if (res.isRepoPrivateOrMissing) {
+                            if (language == Language.BENGALI)
+                                "GitHub রিপোজিটরি (404) পাওয়া যায়নি। আপনার GitHub repo Private থাকলে Public করুন, নাহলে অ্যাপ থেকে রিলিজ চেক করা যাবে না।"
+                            else
+                                "GitHub repo returned 404 (Private or unreachable). Make the repository Public so the app can read Releases."
+                        } else {
+                            if (language == Language.BENGALI)
+                                "GitHub থেকে আপডেট যাচাই করা যায়নি: ${res.message}"
+                            else
+                                "Could not check GitHub updates: ${res.message}"
+                        }
                         manualUpdateNotice = msg
                         viewModel.showMessage(msg)
                     }
@@ -190,10 +208,10 @@ fun AppRoot() {
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    // Periodic foreground check every 3 minutes so live GitHub updates lock access automatically
+    // Periodic foreground check every 45 seconds so live GitHub updates lock access automatically
     LaunchedEffect(Unit) {
         while (true) {
-            delay(3 * 60 * 1000L)
+            delay(45_000L)
             runUpdateCheck(false)
         }
     }
