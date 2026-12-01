@@ -19,7 +19,9 @@ import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material3.Card
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -58,6 +60,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
 import coil.compose.AsyncImage
+import com.example.BuildConfig
 import com.example.R
 import com.example.data.model.Mess
 import com.example.ui.Language
@@ -75,7 +78,8 @@ fun MessTopBar(
     userPhotoUrl: String? = null,
     onToggleLanguage: () -> Unit,
     onSignOut: () -> Unit,
-    onSwitchToAdmin: (() -> Unit)? = null
+    onSwitchToAdmin: (() -> Unit)? = null,
+    onCheckForUpdate: (() -> Unit)? = null
 ) {
     var showProfileDialog by remember { mutableStateOf(false) }
 
@@ -313,6 +317,41 @@ fun MessTopBar(
                             fontWeight = FontWeight.Bold,
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
                         )
+                    }
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Text(
+                        text = if (language == Language.ENGLISH)
+                            "App Version: v${BuildConfig.VERSION_NAME} (Build #${BuildConfig.VERSION_CODE})"
+                        else
+                            "অ্যাপ ভার্সন: v${BuildConfig.VERSION_NAME} (বিল্ড #${BuildConfig.VERSION_CODE})",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.testTag("profile_app_version_text")
+                    )
+                    if (onCheckForUpdate != null) {
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Button(
+                            onClick = {
+                                showProfileDialog = false
+                                onCheckForUpdate()
+                            },
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.testTag("profile_check_update_btn")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.SystemUpdate,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = if (language == Language.ENGLISH)
+                                    "Check GitHub Update"
+                                else
+                                    "GitHub আপডেট চেক করুন",
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
                     }
                 }
             },

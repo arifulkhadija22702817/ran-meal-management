@@ -914,6 +914,10 @@ class MessViewModel(
         _currentMonth.value = month
     }
 
+    fun showMessage(message: String) {
+        _userMessage.value = message
+    }
+
     fun clearMessage() {
         _userMessage.value = null
     }

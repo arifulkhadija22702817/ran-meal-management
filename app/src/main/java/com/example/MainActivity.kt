@@ -137,16 +137,41 @@ fun AppRoot() {
     }
     var isInitialUpdateCheckDone by remember { mutableStateOf(requiredUpdate != null) }
     var isManualUpdateChecking by remember { mutableStateOf(false) }
+    var manualUpdateNotice by remember { mutableStateOf<String?>(null) }
 
     val runUpdateCheck: (Boolean) -> Unit = { manual ->
         coroutineScope.launch {
-            if (manual) isManualUpdateChecking = true
+            if (manual) {
+                isManualUpdateChecking = true
+                manualUpdateNotice = null
+            }
             when (val res = GitHubUpdateService.checkForUpdate(appContext)) {
-                is UpdateCheckResult.UpdateRequired -> requiredUpdate = res.release
-                is UpdateCheckResult.UpToDate -> requiredUpdate = null
+                is UpdateCheckResult.UpdateRequired -> {
+                    requiredUpdate = res.release
+                    manualUpdateNotice = null
+                }
+                is UpdateCheckResult.UpToDate -> {
+                    requiredUpdate = null
+                    if (manual) {
+                        val msg = if (language == Language.BENGALI)
+                            "অ্যাপটি সর্বশেষ ভার্সনে আছে (v${BuildConfig.VERSION_NAME})।"
+                        else
+                            "App is up to date (v${BuildConfig.VERSION_NAME})."
+                        manualUpdateNotice = msg
+                        viewModel.showMessage(msg)
+                    }
+                }
                 is UpdateCheckResult.CheckFailed -> {
                     // Preserve any cached mandatory update lock if already detected
                     requiredUpdate = GitHubUpdateService.getCachedRequiredUpdate(appContext)
+                    if (manual && requiredUpdate == null) {
+                        val msg = if (language == Language.BENGALI)
+                            "GitHub থেকে আপডেট যাচাই করা যায়নি: ${res.message}"
+                        else
+                            "Could not check GitHub updates: ${res.message}"
+                        manualUpdateNotice = msg
+                        viewModel.showMessage(msg)
+                    }
                 }
             }
             isInitialUpdateCheckDone = true
@@ -212,7 +237,8 @@ fun AppRoot() {
                 viewModel.signOutAdmin()
                 currentUser = null
                 performSignOut(context, credentialManager, coroutineScope) {}
-            }
+            },
+            onCheckForUpdate = { runUpdateCheck(true) }
         )
     } else {
         AuthScreen(
@@ -254,7 +280,10 @@ fun AppRoot() {
             },
             onVerifyAdminOtp = { code, email, onSuccess, onFailure ->
                 viewModel.verifyAdminOtp(code, email, onSuccess, onFailure)
-            }
+            },
+            isCheckingUpdate = isManualUpdateChecking,
+            updateCheckNotice = manualUpdateNotice,
+            onCheckForUpdate = { runUpdateCheck(true) }
         )
     }
 }
@@ -265,7 +294,8 @@ fun MainAppContent(
     showAdmin3TierDialogInitial: Boolean = false,
     onDismissAdminDialog: () -> Unit = {},
     onRequestAdminDialog: () -> Unit = {},
-    onSignedOut: () -> Unit
+    onSignedOut: () -> Unit,
+    onCheckForUpdate: () -> Unit = {}
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
     var selectedTabIndex by remember { mutableIntStateOf(0) }
@@ -489,7 +519,8 @@ fun MainAppContent(
                 // Only shown if current user's Gmail matches registered managerEmail OR if mess has no admin yet.
                 onSwitchToAdmin = if (!isAdmin && (isRegisteredManager || canClaimFirstAdmin)) {
                     { requestAdminUnlock() }
-                } else null
+                } else null,
+                onCheckForUpdate = onCheckForUpdate
             )
         }
     ) { innerPadding ->

@@ -60,9 +60,11 @@ import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
+import com.example.BuildConfig
 import com.example.R
 import com.example.data.model.Mess
 import com.example.ui.Language
+import androidx.compose.material.icons.filled.SystemUpdate
 import com.example.ui.components.AdminPasswordRecoveryDialog
 import com.example.ui.components.AdminPasswordVerificationDialog
 import com.example.ui.components.InitialAdminClaimDialog
@@ -94,7 +96,10 @@ fun AuthScreen(
     onAdminAuthSuccess: () -> Unit = {},
     onRequestAdminOtp: (String, (Boolean, String) -> Unit) -> Unit = { _, cb -> cb(true, "") },
     onVerifyAdminOtp: (String, String, () -> Unit, (String) -> Unit) -> Unit = { _, _, s, _ -> s() },
-    onAuthSuccess: () -> Unit = onMemberAuthSuccess
+    onAuthSuccess: () -> Unit = onMemberAuthSuccess,
+    isCheckingUpdate: Boolean = false,
+    updateCheckNotice: String? = null,
+    onCheckForUpdate: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
@@ -348,6 +353,74 @@ fun AuthScreen(
                             tint = Color.White.copy(alpha = 0.8f),
                             modifier = Modifier.size(24.dp)
                         )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(12.dp))
+
+                // App Version Badge & Manual GitHub Update Check
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = if (language == Language.BENGALI)
+                                    "ভার্সন: v${BuildConfig.VERSION_NAME} (#${BuildConfig.VERSION_CODE})"
+                                else
+                                    "Version: v${BuildConfig.VERSION_NAME} (#${BuildConfig.VERSION_CODE})",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.testTag("auth_version_label")
+                            )
+
+                            OutlinedButton(
+                                onClick = onCheckForUpdate,
+                                enabled = !isCheckingUpdate,
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.testTag("auth_check_update_btn")
+                            ) {
+                                if (isCheckingUpdate) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(14.dp),
+                                        strokeWidth = 2.dp
+                                    )
+                                } else {
+                                    Icon(
+                                        imageVector = Icons.Default.SystemUpdate,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = if (language == Language.BENGALI) "আপডেট চেক" else "Check Update",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+
+                        if (!updateCheckNotice.isNullOrBlank()) {
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                text = updateCheckNotice,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = EmeraldPrimary,
+                                textAlign = TextAlign.Center
+                            )
+                        }
                     }
                 }
             }
