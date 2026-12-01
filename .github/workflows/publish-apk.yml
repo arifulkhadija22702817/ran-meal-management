@@ -181,3 +181,46 @@ jobs:
             ${{ steps.build.outputs.apk_path }}
             app/build/version.json
 
+      - name: Distribute via Firebase App Distribution (Email Notification)
+        if: steps.build.outputs.firebase_enabled == 'true'
+        continue-on-error: true
+        uses: wzieba/Firebase-Distribution-Github-Action@v1
+        with:
+          appId: ${{ secrets.FIREBASE_APP_ID || '1:1048575882327:android:f8df4cb997fcb64f5b9f12' }}
+          serviceCredentialsFileContent: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          groups: ${{ secrets.FIREBASE_TESTER_GROUPS || 'testers' }}
+          file: ${{ steps.build.outputs.apk_path }}
+          releaseNotes: ${{ steps.meta.outputs.notes }}
+
+      - name: Send Update Email via Webhook (If Configured)
+        continue-on-error: true
+        env:
+          WEBHOOK_URL: ${{ secrets.OTP_EMAIL_WEBHOOK_URL }}
+          NOTIFY_EMAIL: ${{ secrets.UPDATE_NOTIFY_EMAIL }}
+          TAG_NAME: ${{ steps.meta.outputs.tag }}
+          RELEASE_NOTES: ${{ steps.meta.outputs.notes }}
+          REPO_NAME: ${{ github.repository }}
+        run: |
+          if [ -z "$WEBHOOK_URL" ] || [ -z "$NOTIFY_EMAIL" ]; then
+            echo "Email webhook notification skipped (OTP_EMAIL_WEBHOOK_URL or UPDATE_NOTIFY_EMAIL not set)."
+            exit 0
+          fi
+          RELEASE_URL="https://github.com/${REPO_NAME}/releases/tag/${TAG_NAME}"
+          PAYLOAD=$(RELEASE_URL="$RELEASE_URL" python3 - <<'PYEOF'
+          import json, os
+          tag = os.environ.get("TAG_NAME", "")
+          notes = os.environ.get("RELEASE_NOTES", "")
+          url = os.environ.get("RELEASE_URL", "")
+          print(json.dumps({
+              "to": os.environ["NOTIFY_EMAIL"],
+              "appName": "MessMate",
+              "subject": f"MessMate New Update Available ({tag})",
+              "message": f"A new MessMate update ({tag}) was pushed to GitHub.\n\nChanges: {notes}\n\nOpen the app to update or download: {url}",
+              "versionName": tag,
+              "releaseUrl": url,
+          }))
+          PYEOF
+          )
+          curl -fsSL -X POST -H "Content-Type: application/json" -d "$PAYLOAD" "$WEBHOOK_URL" || true
+
+

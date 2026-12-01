@@ -628,7 +628,8 @@ object GitHubUpdateService {
             .url(url)
             .header("Accept", "application/vnd.github+json")
             .header("User-Agent", "MessMate-Android/${BuildConfig.VERSION_NAME}")
-            .header("Cache-Control", "no-cache")
+            .header("Cache-Control", "no-cache, no-store")
+            .header("Pragma", "no-cache")
         if (token.isNotBlank()) {
             builder.header("Authorization", "Bearer $token")
         }

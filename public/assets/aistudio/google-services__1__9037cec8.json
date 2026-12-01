@@ -1,0 +1,55 @@
+{
+  "project_info": {
+    "project_number": "1048575882327",
+    "project_id": "gen-lang-client-0955892322",
+    "storage_bucket": "gen-lang-client-0955892322.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:1048575882327:android:f8df4cb997fcb64f5b9f12",
+        "android_client_info": {
+          "package_name": "com.aistudio.messmate.xkvrpz"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "1048575882327-h2v1p05iedockvak46gn03r6ceilc4cn.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.aistudio.messmate.xkvrpz",
+            "certificate_hash": "a4768c4b4c0c5b95806e6e18ad64243e5a435785"
+          }
+        },
+        {
+          "client_id": "1048575882327-mj9t90u95m8cgdmps4cl2lc27u2m0ikg.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.aistudio.messmate.xkvrpz",
+            "certificate_hash": "9f80bd88f295aea352a2f70ea0791f0ba01df9c4"
+          }
+        },
+        {
+          "client_id": "1048575882327-25g2dghjcfjo524j53klgrmcpd33u5im.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyB_noJQvoSgroBqg4lR03_MkkGHIpLDmQo"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "1048575882327-25g2dghjcfjo524j53klgrmcpd33u5im.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
