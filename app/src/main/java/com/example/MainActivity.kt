@@ -159,6 +159,8 @@ fun AppRoot() {
     var manualUpdateNotice by remember { mutableStateOf<String?>(null) }
     var liveDiagnostics by remember { mutableStateOf<GitHubLiveDiagnostics?>(null) }
     var preAuthTabIndex by remember { mutableIntStateOf(0) }
+    var pendingCommitNotification by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var dismissedCommitSha by remember { mutableStateOf<String?>(null) }
 
     val runUpdateCheck: (Boolean) -> Unit = { manual ->
         coroutineScope.launch {
@@ -171,10 +173,14 @@ fun AppRoot() {
             when (res) {
                 is UpdateCheckResult.UpdateRequired -> {
                     requiredUpdate = res.release
+                    pendingCommitNotification = null
                     manualUpdateNotice = null
                 }
                 is UpdateCheckResult.NoReleasePublishedYet -> {
                     requiredUpdate = null
+                    if (res.shortCommitSha != dismissedCommitSha) {
+                        pendingCommitNotification = Pair(res.shortCommitSha, res.commitMessage)
+                    }
                     if (manual) {
                         val msg = if (language == Language.BENGALI)
                             "GitHub-এ নতুন কোড (${res.shortCommitSha}) আছে, কিন্তু এখনো APK Release পাবলিশ হয়নি। GitHub Actions ট্যাবে বিল্ড চলছে বা ব্যর্থ হয়েছে কিনা দেখুন।"
@@ -434,6 +440,69 @@ fun AppRoot() {
                 }
             }
         }
+    }
+
+    val activeCommitNotice = pendingCommitNotification
+    if (requiredUpdate == null && activeCommitNotice != null) {
+        AlertDialog(
+            onDismissRequest = {
+                dismissedCommitSha = activeCommitNotice.first
+                pendingCommitNotification = null
+            },
+            title = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = Icons.Default.NotificationsActive,
+                        contentDescription = null,
+                        tint = AmberSecondary,
+                        modifier = Modifier.size(22.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = if (language == Language.BENGALI)
+                            "GitHub-এ নতুন কোড Push হয়েছে!"
+                        else
+                            "New GitHub Push Detected!",
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            },
+            text = {
+                Text(
+                    text = if (language == Language.BENGALI)
+                        "Commit (${activeCommitNotice.first}): ${activeCommitNotice.second.ifBlank { "নতুন আপডেট" }}\n\nGitHub Actions থেকে APK Release তৈরি সম্পন্ন হলেই অ্যাপ অ্যাক্সেস লক হয়ে অটো আপডেট চাইবে। এখনই 'অ্যাপ আপডেট' ট্যাবে লাইভ স্ট্যাটাস দেখতে পারেন।"
+                    else
+                        "Commit (${activeCommitNotice.first}): ${activeCommitNotice.second.ifBlank { "New update" }}\n\nOnce GitHub Actions finishes publishing the APK Release, the app will lock until updated. You can inspect live status in the App Update tab."
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        dismissedCommitSha = activeCommitNotice.first
+                        pendingCommitNotification = null
+                        if (!canEnterMainApp) {
+                            preAuthTabIndex = 1
+                        }
+                        runUpdateCheck(true)
+                    }
+                ) {
+                    Text(
+                        text = if (language == Language.BENGALI) "আপডেট স্ট্যাটাস দেখুন" else "Check Update Status",
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        dismissedCommitSha = activeCommitNotice.first
+                        pendingCommitNotification = null
+                    }
+                ) {
+                    Text(text = if (language == Language.BENGALI) "পরে" else "Later")
+                }
+            }
+        )
     }
 }
 

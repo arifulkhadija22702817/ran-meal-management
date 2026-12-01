@@ -166,4 +166,51 @@ class GitHubUpdateServiceTest {
         GitHubUpdateService.saveGitHubToken(context, "")
         assertEquals("", GitHubUpdateService.getGitHubToken(context))
     }
+
+    @Test
+    fun testParseReleaseAtomAndCommitAtomFallback() {
+        val repo = "arifulkhadija22702817/ran-meal-management"
+        val releaseAtom = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <feed xmlns="http://www.w3.org/2005/Atom">
+              <entry>
+                <id>tag:github.com,2008:Repository/12345/v1.0.25</id>
+                <updated>2026-12-01T10:00:00Z</updated>
+                <link rel="alternate" type="text/html" href="https://github.com/$repo/releases/tag/v1.0.25"/>
+                <title>MessMate v1.0.25</title>
+                <content type="html">&lt;p&gt;Added update tab&lt;/p&gt;</content>
+              </entry>
+            </feed>
+        """.trimIndent()
+
+        val release = GitHubUpdateService.parseReleaseAtomXml(
+            releaseAtom,
+            repo,
+            """{"versionCode":25,"versionName":"1.0.25"}"""
+        )
+        assertNotNull(release)
+        assertEquals("v1.0.25", release!!.tagName)
+        assertEquals(25, release.versionCode)
+        assertEquals("1.0.25", release.versionName)
+        assertEquals("Added update tab", release.releaseNotes)
+
+        val commitAtom = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <feed xmlns="http://www.w3.org/2005/Atom">
+              <entry>
+                <id>tag:github.com,2008:Grit::Commit/abcdef1234567890</id>
+                <link rel="alternate" type="text/html" href="https://github.com/$repo/commit/abcdef1234567890"/>
+                <title>
+                  Enable email and in-app update notifications
+                </title>
+                <updated>2026-12-01T10:05:00Z</updated>
+              </entry>
+            </feed>
+        """.trimIndent()
+
+        val commit = GitHubUpdateService.parseCommitAtomXml(commitAtom, repo)
+        assertNotNull(commit)
+        assertEquals("abcdef1234567890", commit!!.sha)
+        assertEquals("Enable email and in-app update notifications", commit.message)
+    }
 }

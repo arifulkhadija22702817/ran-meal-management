@@ -16,7 +16,10 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
+import java.io.StringReader
 import java.util.concurrent.TimeUnit
+import javax.xml.parsers.DocumentBuilderFactory
+import org.xml.sax.InputSource
 
 data class GitHubReleaseInfo(
     val tagName: String,
@@ -286,6 +289,126 @@ object GitHubUpdateService {
         }
     }
 
+    internal fun parseReleaseAtomXml(atomXml: String, repo: String, versionJson: String? = null): GitHubReleaseInfo? {
+        return try {
+            val doc = createSafeXmlDocument(atomXml) ?: return null
+            val entries = doc.getElementsByTagName("entry")
+            if (entries.length == 0) return null
+            val entry = entries.item(0) as? org.w3c.dom.Element ?: return null
+
+            var htmlUrl = ""
+            val links = entry.getElementsByTagName("link")
+            for (i in 0 until links.length) {
+                val linkEl = links.item(i) as? org.w3c.dom.Element ?: continue
+                val href = linkEl.getAttribute("href").trim()
+                if (href.contains("/releases/tag/")) {
+                    htmlUrl = href
+                    break
+                }
+            }
+            val idText = firstTagText(entry, "id")
+            val tagName = when {
+                htmlUrl.contains("/releases/tag/") ->
+                    htmlUrl.substringAfter("/releases/tag/").substringBefore("?").trim()
+                idText.contains("/") ->
+                    idText.substringAfterLast("/").trim()
+                else -> ""
+            }
+            if (tagName.isBlank()) return null
+
+            var versionName = extractVersionName(tagName)
+            var versionCode = extractVersionCodeFromTag(tagName)
+            if (!versionJson.isNullOrBlank()) {
+                try {
+                    val vObj = JSONObject(versionJson)
+                    val jsonCode = vObj.optInt("versionCode", 0)
+                    val jsonName = vObj.optString("versionName", "").trim()
+                    if (jsonCode > 0) versionCode = jsonCode
+                    if (jsonName.isNotBlank()) versionName = jsonName
+                } catch (_: Exception) {
+                }
+            }
+
+            val title = firstTagText(entry, "title").ifBlank { "MessMate $tagName" }
+            val updated = firstTagText(entry, "updated")
+            val rawContent = firstTagText(entry, "content")
+                .replace(Regex("<[^>]+>"), " ")
+                .replace(Regex("\\s+"), " ")
+                .trim()
+
+            GitHubReleaseInfo(
+                tagName = tagName,
+                versionName = versionName,
+                versionCode = versionCode,
+                releaseTitle = title,
+                releaseNotes = rawContent,
+                htmlUrl = htmlUrl.ifBlank { "https://github.com/$repo/releases/tag/$tagName" },
+                publishedAt = updated,
+                apkDownloadUrl = "https://github.com/$repo/releases/download/$tagName/app-debug.apk",
+                apkFileName = "app-debug.apk",
+                apkSizeBytes = 0L
+            )
+        } catch (e: Exception) {
+            Log.w(TAG, "parseReleaseAtomXml failed: ${e.message}")
+            null
+        }
+    }
+
+    internal fun parseCommitAtomXml(atomXml: String, repo: String): GitHubCommitSummary? {
+        return try {
+            val doc = createSafeXmlDocument(atomXml) ?: return null
+            val entries = doc.getElementsByTagName("entry")
+            if (entries.length == 0) return null
+            val entry = entries.item(0) as? org.w3c.dom.Element ?: return null
+
+            var htmlUrl = ""
+            val links = entry.getElementsByTagName("link")
+            if (links.length > 0) {
+                htmlUrl = (links.item(0) as? org.w3c.dom.Element)?.getAttribute("href")?.trim().orEmpty()
+            }
+            val idText = firstTagText(entry, "id")
+            val sha = when {
+                htmlUrl.contains("/commit/") -> htmlUrl.substringAfter("/commit/").substringBefore("?").trim()
+                idText.contains("Commit/") -> idText.substringAfter("Commit/").trim()
+                else -> ""
+            }
+            if (sha.isBlank()) return null
+
+            val message = firstTagText(entry, "title").lineSequence().firstOrNull()?.trim().orEmpty()
+            val date = firstTagText(entry, "updated")
+
+            GitHubCommitSummary(
+                sha = sha,
+                message = message,
+                htmlUrl = htmlUrl.ifBlank { "https://github.com/$repo/commit/$sha" },
+                date = date
+            )
+        } catch (e: Exception) {
+            Log.w(TAG, "parseCommitAtomXml failed: ${e.message}")
+            null
+        }
+    }
+
+    private fun createSafeXmlDocument(xml: String): org.w3c.dom.Document? {
+        if (xml.isBlank() || !xml.contains("<entry")) return null
+        return try {
+            val factory = DocumentBuilderFactory.newInstance().apply {
+                try { setFeature("http://apache.org/xml/features/disallow-doctype-decl", true) } catch (_: Exception) {}
+                try { setFeature("http://xml.org/sax/features/external-general-entities", false) } catch (_: Exception) {}
+                try { setFeature("http://xml.org/sax/features/external-parameter-entities", false) } catch (_: Exception) {}
+            }
+            factory.newDocumentBuilder().parse(InputSource(StringReader(xml)))
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun firstTagText(parent: org.w3c.dom.Element, tag: String): String {
+        val list = parent.getElementsByTagName(tag)
+        if (list.length == 0) return ""
+        return list.item(0)?.textContent?.trim().orEmpty()
+    }
+
     fun getCachedRequiredUpdate(context: Context): GitHubReleaseInfo? {
         val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val cachedTag = prefs.getString(KEY_REQUIRED_TAG, null) ?: return null
@@ -423,6 +546,15 @@ object GitHubUpdateService {
                         fetchSmallText(targetVerUrl, if (targetVerUrl == apiVerUrl) token else "")
                     } else null
                     parsedRelease = parseReleaseJson(releaseJsonBody!!, versionJsonText)
+                }
+
+                // Fallback to rate-limit-free GitHub Atom + download endpoints when api.github.com fails (e.g. HTTP 403)
+                if (parsedRelease == null && (releasesHttpCode == 403 || releasesHttpCode == 429 || releasesHttpCode == 0)) {
+                    val atomFallback = fetchReleaseFromAtomFallback(repo)
+                    if (atomFallback != null) {
+                        parsedRelease = atomFallback
+                        releasesHttpCode = 200
+                    }
                 }
 
                 val (commitHttpCode, latestCommit) = fetchLatestCommit(repo, token)
@@ -643,10 +775,55 @@ object GitHubUpdateService {
                 val summary = if (response.isSuccessful) {
                     parseLatestCommitJson(response.body?.string().orEmpty())
                 } else null
+                if (summary != null) {
+                    return Pair(code, summary)
+                }
+                if (code == 403 || code == 429 || code == 0) {
+                    val atomXml = fetchSmallText("https://github.com/$repo/commits.atom")
+                    val atomCommit = if (!atomXml.isNullOrBlank()) parseCommitAtomXml(atomXml, repo) else null
+                    if (atomCommit != null) return Pair(200, atomCommit)
+                }
                 Pair(code, summary)
             }
         } catch (_: Exception) {
-            Pair(0, null)
+            val atomXml = fetchSmallText("https://github.com/$repo/commits.atom")
+            val atomCommit = if (!atomXml.isNullOrBlank()) parseCommitAtomXml(atomXml, repo) else null
+            if (atomCommit != null) Pair(200, atomCommit) else Pair(0, null)
+        }
+    }
+
+    private fun fetchReleaseFromAtomFallback(repo: String): GitHubReleaseInfo? {
+        return try {
+            val atomXml = fetchSmallText("https://github.com/$repo/releases.atom") ?: return null
+            val initial = parseReleaseAtomXml(atomXml, repo) ?: return null
+            val versionJson = fetchSmallText("https://github.com/$repo/releases/download/${initial.tagName}/version.json")
+            val refined = parseReleaseAtomXml(atomXml, repo, versionJson) ?: initial
+            val releaseApkUrl = "https://github.com/$repo/releases/download/${refined.tagName}/app-release.apk"
+            val debugApkUrl = "https://github.com/$repo/releases/download/${refined.tagName}/app-debug.apk"
+            val resolvedApk = when {
+                checkUrlExists(releaseApkUrl) -> Pair(releaseApkUrl, "app-release.apk")
+                checkUrlExists(debugApkUrl) -> Pair(debugApkUrl, "app-debug.apk")
+                else -> Pair(null, null)
+            }
+            refined.copy(
+                apkDownloadUrl = resolvedApk.first,
+                apkFileName = resolvedApk.second
+            )
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun checkUrlExists(url: String): Boolean {
+        return try {
+            val req = Request.Builder()
+                .url(url)
+                .head()
+                .header("User-Agent", "MessMate-Android/${BuildConfig.VERSION_NAME}")
+                .build()
+            apiClient.newCall(req).execute().use { it.isSuccessful }
+        } catch (_: Exception) {
+            false
         }
     }
 
