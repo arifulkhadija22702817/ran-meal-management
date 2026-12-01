@@ -87,6 +87,8 @@ object GitHubUpdateService {
     private const val KEY_REQUIRED_COMMIT_SHA = "required_commit_sha"
     private const val KEY_REQUIRED_APK_API_URL = "required_apk_api_url"
     private const val KEY_GITHUB_TOKEN = "github_api_token"
+    private const val KEY_BASELINE_COMMIT_SHA = "baseline_commit_sha"
+    private const val KEY_BASELINE_VERSION_CODE = "baseline_version_code"
     private const val TOKEN_PLACEHOLDER = "YOUR_GITHUB_READONLY_TOKEN"
 
     private val apiClient by lazy {
@@ -422,7 +424,14 @@ object GitHubUpdateService {
             remoteVersionCode = cachedVersionCode,
             remoteVersionName = cachedVersionName
         )
-        val commitStillNewer = isCommitShaNewer(BuildConfig.GIT_COMMIT_SHA, cachedCommitSha)
+        val baselineSha = prefs.getString(KEY_BASELINE_COMMIT_SHA, "")?.trim().orEmpty()
+        val baselineVer = prefs.getInt(KEY_BASELINE_VERSION_CODE, -1)
+        val commitStillNewer = isCommitShaNewer(BuildConfig.GIT_COMMIT_SHA, cachedCommitSha) ||
+            (BuildConfig.GIT_COMMIT_SHA.isBlank() &&
+                cachedCommitSha.isNotBlank() &&
+                baselineVer == BuildConfig.VERSION_CODE &&
+                baselineSha.isNotBlank() &&
+                !cachedCommitSha.equals(baselineSha, ignoreCase = true))
 
         if (!versionStillNewer && !commitStillNewer) {
             clearCachedUpdate(context)
@@ -482,13 +491,36 @@ object GitHubUpdateService {
         return if (buildToken.isNotBlank() && buildToken != TOKEN_PLACEHOLDER) buildToken else ""
     }
 
+    internal fun hasCommitChangedSinceBaseline(context: Context, remoteCommitSha: String): Boolean {
+        val cleanRemote = remoteCommitSha.trim()
+        if (cleanRemote.isBlank()) return false
+        if (BuildConfig.GIT_COMMIT_SHA.isNotBlank()) {
+            return isCommitShaNewer(BuildConfig.GIT_COMMIT_SHA, cleanRemote)
+        }
+        val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val savedVer = prefs.getInt(KEY_BASELINE_VERSION_CODE, -1)
+        val savedSha = prefs.getString(KEY_BASELINE_COMMIT_SHA, "")?.trim().orEmpty()
+        if (savedVer != BuildConfig.VERSION_CODE || savedSha.isBlank()) {
+            prefs.edit()
+                .putInt(KEY_BASELINE_VERSION_CODE, BuildConfig.VERSION_CODE)
+                .putString(KEY_BASELINE_COMMIT_SHA, cleanRemote)
+                .apply()
+            return false
+        }
+        return !cleanRemote.equals(savedSha, ignoreCase = true)
+    }
+
     fun clearCachedUpdate(context: Context) {
         val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val savedToken = prefs.getString(KEY_GITHUB_TOKEN, null)
+        val savedBaselineSha = prefs.getString(KEY_BASELINE_COMMIT_SHA, null)
+        val savedBaselineVer = prefs.getInt(KEY_BASELINE_VERSION_CODE, -1)
         prefs.edit().clear().apply()
-        if (!savedToken.isNullOrBlank()) {
-            prefs.edit().putString(KEY_GITHUB_TOKEN, savedToken).apply()
-        }
+        prefs.edit().apply {
+            if (!savedToken.isNullOrBlank()) putString(KEY_GITHUB_TOKEN, savedToken)
+            if (!savedBaselineSha.isNullOrBlank()) putString(KEY_BASELINE_COMMIT_SHA, savedBaselineSha)
+            if (savedBaselineVer >= 0) putInt(KEY_BASELINE_VERSION_CODE, savedBaselineVer)
+        }.apply()
     }
 
     suspend fun fetchLiveDiagnostics(context: Context): Pair<UpdateCheckResult, GitHubLiveDiagnostics> =
@@ -589,7 +621,7 @@ object GitHubUpdateService {
                     }
                 }
 
-                if (latestCommit != null && isCommitShaNewer(BuildConfig.GIT_COMMIT_SHA, latestCommit.sha)) {
+                if (latestCommit != null && hasCommitChangedSinceBaseline(context, latestCommit.sha)) {
                     val pendingRelease = GitHubReleaseInfo(
                         tagName = "commit-${latestCommit.sha.take(7)}",
                         versionName = "${BuildConfig.VERSION_NAME}+${latestCommit.sha.take(7)}",

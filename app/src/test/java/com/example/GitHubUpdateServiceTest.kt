@@ -213,4 +213,18 @@ class GitHubUpdateServiceTest {
         assertEquals("abcdef1234567890", commit!!.sha)
         assertEquals("Enable email and in-app update notifications", commit.message)
     }
+
+    @Test
+    fun testBaselineCommitShaDetectsNewPushImmediately() {
+        val context = org.robolectric.RuntimeEnvironment.getApplication()
+        GitHubUpdateService.clearCachedUpdate(context)
+        val firstCheck = GitHubUpdateService.hasCommitChangedSinceBaseline(context, "1111111aaaaaaaa")
+        assertFalse(firstCheck)
+
+        val sameCommitCheck = GitHubUpdateService.hasCommitChangedSinceBaseline(context, "1111111aaaaaaaa")
+        assertFalse(sameCommitCheck)
+
+        val newPushCheck = GitHubUpdateService.hasCommitChangedSinceBaseline(context, "2222222bbbbbbbb")
+        assertTrue(newPushCheck)
+    }
 }

@@ -237,10 +237,11 @@ fun AppRoot() {
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    // Periodic foreground check every 45 seconds so live GitHub updates lock access automatically
-    LaunchedEffect(Unit) {
+    // Periodic foreground check every 15 seconds (10s while waiting for a newly pushed APK to finish building)
+    LaunchedEffect(requiredUpdate?.apkDownloadUrl) {
         while (true) {
-            delay(45_000L)
+            val interval = if (requiredUpdate != null && requiredUpdate?.apkDownloadUrl == null) 10_000L else 15_000L
+            delay(interval)
             runUpdateCheck(false)
         }
     }
@@ -267,7 +268,7 @@ fun AppRoot() {
         }
     }
 
-    if (requiredUpdate != null) {
+    if (requiredUpdate != null && canEnterMainApp) {
         ForceUpdateScreen(
             release = requiredUpdate!!,
             language = language,
@@ -298,7 +299,8 @@ fun AppRoot() {
         BackHandler(enabled = preAuthTabIndex == 1) {
             preAuthTabIndex = 0
         }
-        val hasPreAuthUpdateNotice = liveDiagnostics?.isUpdateRequired == true ||
+        val hasPreAuthUpdateNotice = requiredUpdate != null ||
+            liveDiagnostics?.isUpdateRequired == true ||
             (liveDiagnostics?.latestCommit != null && liveDiagnostics?.latestRelease == null)
         Scaffold(
             contentWindowInsets = WindowInsets.safeDrawing,
@@ -423,6 +425,7 @@ fun AppRoot() {
                         isCheckingUpdate = isManualUpdateChecking,
                         updateCheckNotice = manualUpdateNotice,
                         liveDiagnostics = liveDiagnostics,
+                        pendingUpdate = requiredUpdate,
                         onCheckForUpdate = { runUpdateCheck(true) },
                         onOpenUpdateTab = {
                             preAuthTabIndex = 1

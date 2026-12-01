@@ -62,13 +62,29 @@ import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.InstallMobile
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.NotificationsActive
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.SystemUpdate
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.BuildConfig
 import com.example.R
 import com.example.data.model.Mess
 import com.example.data.service.GitHubLiveDiagnostics
+import com.example.data.service.GitHubReleaseInfo
+import com.example.data.service.GitHubUpdateService
 import com.example.ui.Language
-import androidx.compose.material.icons.filled.NotificationsActive
-import androidx.compose.material.icons.filled.SystemUpdate
+import com.example.ui.theme.NegativeRed
+import java.io.File
+import java.util.Locale
 import com.example.ui.components.AdminPasswordRecoveryDialog
 import com.example.ui.components.AdminPasswordVerificationDialog
 import com.example.ui.components.InitialAdminClaimDialog
@@ -104,10 +120,12 @@ fun AuthScreen(
     isCheckingUpdate: Boolean = false,
     updateCheckNotice: String? = null,
     liveDiagnostics: GitHubLiveDiagnostics? = null,
+    pendingUpdate: GitHubReleaseInfo? = null,
     onCheckForUpdate: () -> Unit = {},
     onOpenUpdateTab: () -> Unit = {}
 ) {
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val coroutineScope = rememberCoroutineScope()
     val credentialManager = remember { CredentialManager.create(context) }
 
@@ -118,6 +136,102 @@ fun AuthScreen(
     var showRecoveryDialog by remember { mutableStateOf(false) }
     var adminTargetEmail by remember { mutableStateOf("") }
     var signedInUserEmailForInitialClaim by remember { mutableStateOf("") }
+
+    var isDownloadingUpdate by remember(pendingUpdate?.tagName) { mutableStateOf(false) }
+    var downloadedBytes by remember(pendingUpdate?.tagName) { mutableLongStateOf(0L) }
+    var totalBytes by remember(pendingUpdate?.tagName) { mutableLongStateOf(pendingUpdate?.apkSizeBytes ?: 0L) }
+    var downloadedApk by remember(pendingUpdate?.tagName) {
+        mutableStateOf(pendingUpdate?.let { GitHubUpdateService.getDownloadedApkIfReady(context, it) })
+    }
+    var updateStatusMsg by remember(pendingUpdate?.tagName) { mutableStateOf<String?>(null) }
+
+    DisposableEffect(lifecycleOwner, downloadedApk) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME && downloadedApk != null && !isDownloadingUpdate) {
+                if (GitHubUpdateService.canInstallPackages(context)) {
+                    updateStatusMsg = if (language == Language.BENGALI) {
+                        "এখন 'এখনই ইনস্টল করুন' চাপুন।"
+                    } else {
+                        "Tap 'Install Update Now' to finish updating."
+                    }
+                }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    val launchUpdateInstallOrPermission: (File) -> Unit = { apkFile ->
+        if (!GitHubUpdateService.canInstallPackages(context)) {
+            updateStatusMsg = if (language == Language.BENGALI) {
+                "আপডেট ইনস্টল করতে Settings থেকে 'Allow from this source' অন করুন, তারপর ফিরে এসে ইনস্টল করুন।"
+            } else {
+                "Enable 'Allow from this source' in Settings, then return to install."
+            }
+            GitHubUpdateService.openUnknownSourcesSettings(context)
+        } else {
+            val launched = GitHubUpdateService.launchApkInstaller(context, apkFile)
+            if (!launched) {
+                errorMessage = if (language == Language.BENGALI) {
+                    "সরাসরি ইনস্টলার খোলা যায়নি। 'GitHub রিলিজ' থেকে ডাউনলোড করুন।"
+                } else {
+                    "Could not open installer. Please download from GitHub Release."
+                }
+            } else {
+                errorMessage = null
+                updateStatusMsg = if (language == Language.BENGALI) {
+                    "ইনস্টলার খোলা হয়েছে। Update / Install চাপুন — আপডেটের পর লগইন চালু হবে।"
+                } else {
+                    "Installer opened. Complete the update, then reopen to sign in."
+                }
+            }
+        }
+    }
+
+    val startPendingUpdateNow: (GitHubReleaseInfo) -> Unit = { release ->
+        errorMessage = null
+        val ready = GitHubUpdateService.getDownloadedApkIfReady(context, release)
+        if (ready != null) {
+            downloadedApk = ready
+            launchUpdateInstallOrPermission(ready)
+        } else if (release.apkDownloadUrl.isNullOrBlank()) {
+            updateStatusMsg = if (language == Language.BENGALI) {
+                "GitHub Actions-এ নতুন APK তৈরি হচ্ছে... একটু অপেক্ষা করে আবার চেক করুন অথবা GitHub রিলিজ দেখুন।"
+            } else {
+                "GitHub Actions is building the new APK... Please wait a moment and tap Check Update, or open GitHub Release."
+            }
+            onCheckForUpdate()
+        } else {
+            isDownloadingUpdate = true
+            updateStatusMsg = if (language == Language.BENGALI) {
+                "GitHub থেকে নতুন আপডেট ডাউনলোড হচ্ছে..."
+            } else {
+                "Downloading new update from GitHub..."
+            }
+            coroutineScope.launch {
+                val res = GitHubUpdateService.downloadApk(
+                    context = context,
+                    release = release,
+                    onProgress = { dl, total ->
+                        downloadedBytes = dl
+                        if (total > 0) totalBytes = total
+                    }
+                )
+                isDownloadingUpdate = false
+                res.onSuccess { file ->
+                    downloadedApk = file
+                    launchUpdateInstallOrPermission(file)
+                }.onFailure { err ->
+                    errorMessage = if (language == Language.BENGALI) {
+                        "ডাউনলোড ব্যর্থ: ${err.localizedMessage ?: "নেটওয়ার্ক সমস্যা"}"
+                    } else {
+                        "Download failed: ${err.localizedMessage ?: "Network error"}"
+                    }
+                    updateStatusMsg = null
+                }
+            }
+        }
+    }
 
     val managerEmail = mess?.managerEmail?.trim()?.lowercase() ?: ""
     val hasAdminConfigured = managerEmail.isNotBlank() &&
@@ -273,93 +387,290 @@ fun AuthScreen(
                     .widthIn(max = 440.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                // PRIMARY SIGN-IN BUTTON: "গুগল দিয়ে প্রবেশ করুন" (For all users / members -> gets user access)
-                Card(
-                    onClick = {
-                        isLoading = true
-                        errorMessage = null
-                        performGoogleSignIn(
-                            context = context,
-                            credentialManager = credentialManager,
-                            coroutineScope = coroutineScope,
-                            onSuccess = {
-                                isLoading = false
-                                // "1st. sudhu login option thakbe gmail diye. tahole user access pabe."
-                                onMemberAuthSuccess()
-                            },
-                            onError = { err ->
-                                isLoading = false
-                                errorMessage = err
-                            },
-                            onCancelled = {
-                                isLoading = false
-                            }
-                        )
-                    },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("google_signin_btn"),
-                    shape = RoundedCornerShape(18.dp),
-                    colors = CardDefaults.cardColors(
-                        containerColor = EmeraldPrimary
-                    ),
-                    elevation = CardDefaults.cardElevation(defaultElevation = 3.dp, pressedElevation = 1.dp),
-                    enabled = !isLoading
-                ) {
-                    Row(
+                if (pendingUpdate != null) {
+                    // Mandatory Update Notification Banner above the converted Login/Update Now button
+                    Card(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 20.dp, vertical = 18.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                            .testTag("auth_update_required_banner"),
+                        shape = RoundedCornerShape(16.dp),
+                        colors = CardDefaults.cardColors(containerColor = NegativeRed.copy(alpha = 0.1f)),
+                        border = BorderStroke(1.2.dp, NegativeRed.copy(alpha = 0.45f))
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(48.dp)
-                                .clip(CircleShape)
-                                .background(Color.White.copy(alpha = 0.2f)),
-                            contentAlignment = Alignment.Center
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            if (isLoading) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(24.dp),
-                                    strokeWidth = 2.5.dp,
-                                    color = Color.White
-                                )
-                            } else {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
                                 Icon(
-                                    imageVector = Icons.Default.Group,
-                                    contentDescription = "Sign In",
-                                    tint = Color.White,
-                                    modifier = Modifier.size(26.dp)
+                                    imageVector = Icons.Default.NotificationsActive,
+                                    contentDescription = null,
+                                    tint = NegativeRed,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = if (language == Language.BENGALI)
+                                        "নতুন আপডেট নোটিফিকেশন (${pendingUpdate.tagName})"
+                                    else
+                                        "New Update Notification (${pendingUpdate.tagName})",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = NegativeRed
+                                )
+                            }
+                            Text(
+                                text = if (language == Language.BENGALI)
+                                    "GitHub-এ নতুন আপডেট এসেছে। আগে অ্যাপ আপডেট করুন — আপডেট করার পরেই লগইন অপশন চালু হবে।"
+                                else
+                                    "A new update is on GitHub. Update Now first — login unlocks right after updating.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            if (pendingUpdate.releaseNotes.isNotBlank()) {
+                                Text(
+                                    text = pendingUpdate.releaseNotes,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = FontWeight.Medium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 3
                                 )
                             }
                         }
-                        Spacer(modifier = Modifier.width(16.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = if (language == Language.BENGALI)
-                                    "গুগল দিয়ে প্রবেশ করুন"
-                                else
-                                    "Sign In with Google",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = Color.White
-                            )
-                            Text(
-                                text = if (language == Language.BENGALI)
-                                    "মেস মিল ও খরচের হিসাব দেখতে প্রবেশ করুন"
-                                else
-                                    "Sign in to view meals and expenses",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = Color.White.copy(alpha = 0.85f)
+                    }
+
+                    // THE LOGIN BUTTON CONVERTS TO "Update Now" UNTIL UPDATED
+                    Card(
+                        onClick = { startPendingUpdateNow(pendingUpdate) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("auth_update_now_btn"),
+                        shape = RoundedCornerShape(18.dp),
+                        colors = CardDefaults.cardColors(
+                            containerColor = if (downloadedApk != null) EmeraldPrimary else NegativeRed
+                        ),
+                        elevation = CardDefaults.cardElevation(defaultElevation = 4.dp, pressedElevation = 1.dp),
+                        enabled = !isDownloadingUpdate
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 20.dp, vertical = 18.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .clip(CircleShape)
+                                    .background(Color.White.copy(alpha = 0.2f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                if (isDownloadingUpdate) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(24.dp),
+                                        strokeWidth = 2.5.dp,
+                                        color = Color.White
+                                    )
+                                } else {
+                                    Icon(
+                                        imageVector = if (downloadedApk != null) Icons.Default.InstallMobile else Icons.Default.Download,
+                                        contentDescription = "Update Now",
+                                        tint = Color.White,
+                                        modifier = Modifier.size(26.dp)
+                                    )
+                                }
+                            }
+                            Spacer(modifier = Modifier.width(16.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = when {
+                                        isDownloadingUpdate -> if (language == Language.BENGALI) "আপডেট ডাউনলোড হচ্ছে..." else "Downloading Update..."
+                                        downloadedApk != null -> if (language == Language.BENGALI) "এখনই ইনস্টল করুন" else "Install Update Now"
+                                        else -> if (language == Language.BENGALI) "Update Now • এখনই আপডেট করুন" else "Update Now"
+                                    },
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = Color.White
+                                )
+                                Text(
+                                    text = if (language == Language.BENGALI)
+                                        "আপডেট সম্পন্ন হলেই গুগল লগইন অপশন চালু হবে"
+                                    else
+                                        "Sign-In unlocks after installing this update",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = Color.White.copy(alpha = 0.9f)
+                                )
+                            }
+                            Icon(
+                                imageVector = Icons.Default.Lock,
+                                contentDescription = null,
+                                tint = Color.White.copy(alpha = 0.85f),
+                                modifier = Modifier.size(22.dp)
                             )
                         }
-                        Icon(
-                            imageVector = Icons.Default.ChevronRight,
-                            contentDescription = null,
-                            tint = Color.White.copy(alpha = 0.8f),
-                            modifier = Modifier.size(24.dp)
+                    }
+
+                    if (isDownloadingUpdate) {
+                        val progress = if (totalBytes > 0) {
+                            (downloadedBytes.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f)
+                        } else 0f
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            if (totalBytes > 0) {
+                                LinearProgressIndicator(
+                                    progress = { progress },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(8.dp)
+                                        .clip(RoundedCornerShape(4.dp)),
+                                    color = EmeraldPrimary
+                                )
+                                Text(
+                                    text = "${(progress * 100).toInt()}% (${formatAuthBytes(downloadedBytes)} / ${formatAuthBytes(totalBytes)})",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            } else {
+                                LinearProgressIndicator(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(8.dp)
+                                        .clip(RoundedCornerShape(4.dp)),
+                                    color = EmeraldPrimary
+                                )
+                            }
+                        }
+                    }
+
+                    if (!updateStatusMsg.isNullOrBlank()) {
+                        Text(
+                            text = updateStatusMsg!!,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = AmberSecondary,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth()
                         )
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = onCheckForUpdate,
+                            enabled = !isCheckingUpdate && !isDownloadingUpdate,
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                        ) {
+                            Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(if (language == Language.BENGALI) "পুনরায় চেক" else "Check Again", fontSize = 12.sp)
+                        }
+                        OutlinedButton(
+                            onClick = { GitHubUpdateService.openReleaseInBrowser(context, pendingUpdate.htmlUrl) },
+                            enabled = !isDownloadingUpdate,
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                        ) {
+                            Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(if (language == Language.BENGALI) "GitHub রিলিজ" else "GitHub Page", fontSize = 12.sp)
+                        }
+                    }
+                } else {
+                    // PRIMARY SIGN-IN BUTTON: "গুগল দিয়ে প্রবেশ করুন" (Available when app is up to date)
+                    Card(
+                        onClick = {
+                            isLoading = true
+                            errorMessage = null
+                            performGoogleSignIn(
+                                context = context,
+                                credentialManager = credentialManager,
+                                coroutineScope = coroutineScope,
+                                onSuccess = {
+                                    isLoading = false
+                                    onMemberAuthSuccess()
+                                },
+                                onError = { err ->
+                                    isLoading = false
+                                    errorMessage = err
+                                },
+                                onCancelled = {
+                                    isLoading = false
+                                }
+                            )
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("google_signin_btn"),
+                        shape = RoundedCornerShape(18.dp),
+                        colors = CardDefaults.cardColors(
+                            containerColor = EmeraldPrimary
+                        ),
+                        elevation = CardDefaults.cardElevation(defaultElevation = 3.dp, pressedElevation = 1.dp),
+                        enabled = !isLoading
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 20.dp, vertical = 18.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .clip(CircleShape)
+                                    .background(Color.White.copy(alpha = 0.2f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                if (isLoading) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(24.dp),
+                                        strokeWidth = 2.5.dp,
+                                        color = Color.White
+                                    )
+                                } else {
+                                    Icon(
+                                        imageVector = Icons.Default.Group,
+                                        contentDescription = "Sign In",
+                                        tint = Color.White,
+                                        modifier = Modifier.size(26.dp)
+                                    )
+                                }
+                            }
+                            Spacer(modifier = Modifier.width(16.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = if (language == Language.BENGALI)
+                                        "গুগল দিয়ে প্রবেশ করুন"
+                                    else
+                                        "Sign In with Google",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White
+                                )
+                                Text(
+                                    text = if (language == Language.BENGALI)
+                                        "মেস মিল ও খরচের হিসাব দেখতে প্রবেশ করুন"
+                                    else
+                                        "Sign in to view meals and expenses",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = Color.White.copy(alpha = 0.85f)
+                                )
+                            }
+                            Icon(
+                                imageVector = Icons.Default.ChevronRight,
+                                contentDescription = null,
+                                tint = Color.White.copy(alpha = 0.8f),
+                                modifier = Modifier.size(24.dp)
+                            )
+                        }
                     }
                 }
 
@@ -562,5 +873,16 @@ fun performSignOut(
         } finally {
             onSignedOut()
         }
+    }
+}
+
+private fun formatAuthBytes(bytes: Long): String {
+    if (bytes <= 0L) return "0 B"
+    val kb = bytes / 1024.0
+    val mb = kb / 1024.0
+    return when {
+        mb >= 1.0 -> String.format(Locale.US, "%.1f MB", mb)
+        kb >= 1.0 -> String.format(Locale.US, "%.0f KB", kb)
+        else -> "$bytes B"
     }
 }
