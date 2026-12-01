@@ -237,6 +237,10 @@ jobs:
           SMTP_EMAIL: ${{ secrets.SMTP_EMAIL }}
           SMTP_APP_PASSWORD: ${{ secrets.SMTP_APP_PASSWORD }}
           PUSHER_EMAIL: ${{ github.event.pusher.email }}
+          HEAD_AUTHOR_EMAIL: ${{ github.event.head_commit.author.email }}
+          HEAD_COMMITTER_EMAIL: ${{ github.event.head_commit.committer.email }}
+          GH_ACTOR: ${{ github.actor }}
+          GH_TOKEN: ${{ github.token }}
           TAG_NAME: ${{ steps.meta.outputs.tag }}
           RELEASE_NOTES: ${{ steps.meta.outputs.notes }}
           REPO_NAME: ${{ github.repository }}
@@ -246,10 +250,17 @@ jobs:
           CLEAN_WEBHOOK=$(printf '%s' "$WEBHOOK_URL" | tr -d '[:space:]"')
           TARGET_EMAILS="$NOTIFY_EMAIL"
           if [ -z "$TARGET_EMAILS" ]; then
-            GIT_EMAIL=$(git log -1 --pretty=%ae 2>/dev/null || true)
-            for CAND in "$PUSHER_EMAIL" "$GIT_EMAIL" "$SMTP_EMAIL"; do
-              if [ -n "$CAND" ] && ! printf '%s' "$CAND" | grep -qi "users\.noreply\.github\.com" && printf '%s' "$CAND" | grep -q "@"; then
-                TARGET_EMAILS="$CAND"
+            GIT_AUTHOR_EMAIL=$(git log -1 --pretty=%ae 2>/dev/null || true)
+            GIT_COMMITTER_EMAIL=$(git log -1 --pretty=%ce 2>/dev/null || true)
+            RECENT_REAL_EMAIL=$(git log -n 15 --pretty='%ae%n%ce' 2>/dev/null | grep -i '@' | grep -vi 'noreply' | head -n 1 || true)
+            ACTOR_PROFILE_EMAIL=""
+            if [ -n "$GH_ACTOR" ]; then
+              ACTOR_PROFILE_EMAIL=$(curl -sS -H "Accept: application/vnd.github+json" -H "Authorization: Bearer ${GH_TOKEN}" "https://api.github.com/users/${GH_ACTOR}" | python3 -c "import sys,json; d=json.load(sys.stdin); print(d.get('email') or '')" 2>/dev/null || true)
+            fi
+            for CAND in "$PUSHER_EMAIL" "$HEAD_AUTHOR_EMAIL" "$HEAD_COMMITTER_EMAIL" "$GIT_AUTHOR_EMAIL" "$GIT_COMMITTER_EMAIL" "$ACTOR_PROFILE_EMAIL" "$RECENT_REAL_EMAIL" "$SMTP_EMAIL"; do
+              CLEAN_CAND=$(printf '%s' "$CAND" | tr -d '[:space:]')
+              if [ -n "$CLEAN_CAND" ] && ! printf '%s' "$CLEAN_CAND" | grep -qi "noreply" && printf '%s' "$CLEAN_CAND" | grep -q "@"; then
+                TARGET_EMAILS="$CLEAN_CAND"
                 break
               fi
             done
@@ -258,11 +269,12 @@ jobs:
           RELEASE_URL="https://github.com/${REPO_NAME}/releases/tag/${TAG_NAME}"
           APK_URL="https://github.com/${REPO_NAME}/releases/download/${TAG_NAME}/app-${{ steps.build.outputs.build_type }}.apk"
           WEBHOOK_SENT=false
+          WEBHOOK_DELIVERED=false
           SMTP_SENT=false
 
           if [ -n "$CLEAN_WEBHOOK" ] && [ -n "$TARGET_EMAILS" ]; then
             export RELEASE_URL APK_URL TARGET_EMAILS CLEAN_WEBHOOK
-            python3 - <<'PYEOF'
+            if python3 - <<'PYEOF'
           import json, os, subprocess, sys
 
           emails = [e.strip() for e in os.environ.get("TARGET_EMAILS", "").split(",") if "@" in e]
@@ -285,6 +297,7 @@ jobs:
               f"<p><a href='{apk_url}'>Download APK ({tag})</a> | <a href='{release_url}'>View GitHub Release</a></p>"
           )
 
+          all_ok = True
           for recipient in emails:
               payload = json.dumps({
                   "to": recipient,
@@ -304,8 +317,36 @@ jobs:
                   ["curl", "-sS", "-L", "-w", "\nHTTP_CODE:%{http_code}", "-H", "Content-Type: application/json", "-d", payload, webhook],
                   capture_output=True, text=True
               )
-              print(f"Webhook -> {recipient}: exit={proc.returncode} output={proc.stdout.strip()} err={proc.stderr.strip()}")
+              out = proc.stdout.strip()
+              http_code = 0
+              body = out
+              if "HTTP_CODE:" in out:
+                  parts = out.rsplit("HTTP_CODE:", 1)
+                  body = parts[0].strip()
+                  try:
+                      http_code = int(parts[1].strip())
+                  except ValueError:
+                      http_code = 0
+              print(f"Webhook -> {recipient}: exit={proc.returncode} http={http_code} body={body[:300]} err={proc.stderr.strip()}")
+              if proc.returncode != 0 or http_code >= 400 or http_code == 0:
+                  all_ok = False
+                  print(f"::warning::Webhook HTTP failure for {recipient} (exit={proc.returncode}, http={http_code})")
+              elif body.lstrip().startswith("<"):
+                  all_ok = False
+                  print("::warning::OTP_EMAIL_WEBHOOK_URL returned HTML instead of JSON. Ensure Apps Script is deployed with 'Who has access: Anyone'.")
+              elif body.lstrip().startswith("{"):
+                  try:
+                      parsed = json.loads(body)
+                      if parsed.get("ok") is False:
+                          all_ok = False
+                          print(f"::warning::Webhook returned error: {parsed.get('error', body)}")
+                  except Exception:
+                      pass
+          sys.exit(0 if all_ok else 1)
           PYEOF
+            then
+              WEBHOOK_DELIVERED=true
+            fi
             WEBHOOK_SENT=true
           else
             echo "::warning::Webhook email skipped (OTP_EMAIL_WEBHOOK_URL configured: $([ -n "$CLEAN_WEBHOOK" ] && echo yes || echo no), recipient email found: $([ -n "$TARGET_EMAILS" ] && echo yes || echo no))."
@@ -348,13 +389,10 @@ jobs:
             echo "### MessMate Release & Email Status (${TAG_NAME})"
             echo "- GitHub Release: [${TAG_NAME}](${RELEASE_URL})"
             echo "- Firebase App Distribution enabled: \`${FIREBASE_ENABLED}\` (outcome: \`${FIREBASE_OUTCOME:-skipped}\`)"
-            echo "- Webhook Email attempted: \`${WEBHOOK_SENT}\` (target: \`${TARGET_EMAILS:-none}\`)"
+            echo "- Webhook Email attempted: \`${WEBHOOK_SENT}\` (verified ok: \`${WEBHOOK_DELIVERED}\`, target: \`${TARGET_EMAILS:-none}\`)"
             echo "- Gmail SMTP Email attempted: \`${SMTP_SENT}\`"
           } >> "$GITHUB_STEP_SUMMARY"
 
           if [ "$FIREBASE_ENABLED" != "true" ] && [ "$WEBHOOK_SENT" != "true" ] && [ "$SMTP_SENT" != "true" ]; then
             echo "::warning::No email channel is configured in GitHub Secrets! Add FIREBASE_SERVICE_ACCOUNT (+ FIREBASE_TESTER_EMAILS or group 'testers'), OR OTP_EMAIL_WEBHOOK_URL + UPDATE_NOTIFY_EMAIL, OR SMTP_EMAIL + SMTP_APP_PASSWORD."
           fi
-
-
-

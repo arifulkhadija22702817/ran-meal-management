@@ -917,6 +917,8 @@ object GitHubUpdateService {
                 .url(url)
                 .head()
                 .header("User-Agent", "MessMate-Android/${BuildConfig.VERSION_NAME}")
+                .header("Cache-Control", "no-cache, no-store")
+                .header("Pragma", "no-cache")
                 .build()
             apiClient.newCall(req).execute().use { it.isSuccessful }
         } catch (_: Exception) {
@@ -929,6 +931,8 @@ object GitHubUpdateService {
             val builder = Request.Builder()
                 .url(url)
                 .header("User-Agent", "MessMate-Android/${BuildConfig.VERSION_NAME}")
+                .header("Cache-Control", "no-cache, no-store")
+                .header("Pragma", "no-cache")
             if (token.isNotBlank()) {
                 builder.header("Authorization", "Bearer $token")
                 builder.header("Accept", "application/octet-stream")

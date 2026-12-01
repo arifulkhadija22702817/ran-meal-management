@@ -3,6 +3,7 @@ package com.example.ui.screens
 import android.app.Activity
 import android.content.Context
 import android.util.Log
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -87,7 +88,6 @@ import com.example.data.service.InstallSessionEvent
 import com.example.ui.Language
 import com.example.ui.theme.NegativeRed
 import java.io.File
-import java.util.Locale
 import com.example.ui.components.AdminPasswordRecoveryDialog
 import com.example.ui.components.AdminPasswordVerificationDialog
 import com.example.ui.components.InitialAdminClaimDialog
@@ -135,6 +135,9 @@ fun AuthScreen(
     var showRecoveryDialog by remember { mutableStateOf(false) }
     var adminTargetEmail by remember { mutableStateOf("") }
     var signedInUserEmailForInitialClaim by remember { mutableStateOf("") }
+
+    // Block back navigation when a mandatory update is pending
+    BackHandler(enabled = pendingUpdate != null) {}
 
     remember { GitHubUpdateService.consumeJustUpdatedNotice(context) }
     val installEvent by GitHubUpdateService.installEvents.collectAsState()
@@ -459,46 +462,25 @@ fun AuthScreen(
             // App Logo
             Surface(
                 modifier = Modifier
-                    .size(92.dp)
+                    .size(100.dp)
                     .testTag("auth_app_logo"),
-                shape = RoundedCornerShape(26.dp),
+                shape = RoundedCornerShape(28.dp),
                 border = BorderStroke(1.5.dp, AmberSecondary.copy(alpha = 0.7f)),
                 tonalElevation = 4.dp
             ) {
                 Image(
                     painter = painterResource(id = R.drawable.ic_messmate_logo_1793280490399),
-                    contentDescription = "Meal Management Logo",
+                    contentDescription = "MessMate Logo",
                     contentScale = ContentScale.Crop,
                     modifier = Modifier
                         .fillMaxSize()
-                        .clip(RoundedCornerShape(26.dp))
+                        .clip(RoundedCornerShape(28.dp))
                 )
             }
 
-            Spacer(modifier = Modifier.height(20.dp))
+            Spacer(modifier = Modifier.height(28.dp))
 
-            Text(
-                text = "Meal Management",
-                style = MaterialTheme.typography.headlineMedium,
-                fontWeight = FontWeight.ExtraBold,
-                letterSpacing = 0.5.sp,
-                color = MaterialTheme.colorScheme.onBackground
-            )
-
-            Spacer(modifier = Modifier.height(6.dp))
-
-            Text(
-                text = if (language == Language.BENGALI)
-                    "মেস মিল ও হিসাব ব্যবস্থাপনা"
-                else
-                    "Mess Meal & Expense Management",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-
-            Spacer(modifier = Modifier.height(20.dp))
-
-            // App Version shown only above the Login / Update Now button
+            // App Version shown directly above the single action button
             Surface(
                 shape = RoundedCornerShape(50),
                 color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
@@ -587,14 +569,14 @@ fun AuthScreen(
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .size(48.dp)
+                                    .size(44.dp)
                                     .clip(CircleShape)
                                     .background(Color.White.copy(alpha = 0.2f)),
                                 contentAlignment = Alignment.Center
                             ) {
                                 if (isDownloadingUpdate || isInstallingUpdate || (autoInstallWhenApkReady && pendingUpdate.apkDownloadUrl.isNullOrBlank())) {
                                     CircularProgressIndicator(
-                                        modifier = Modifier.size(24.dp),
+                                        modifier = Modifier.size(22.dp),
                                         strokeWidth = 2.5.dp,
                                         color = Color.White
                                     )
@@ -603,34 +585,24 @@ fun AuthScreen(
                                         imageVector = Icons.Default.SystemUpdate,
                                         contentDescription = "Update Now",
                                         tint = Color.White,
-                                        modifier = Modifier.size(26.dp)
+                                        modifier = Modifier.size(24.dp)
                                     )
                                 }
                             }
                             Spacer(modifier = Modifier.width(16.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = when {
-                                        isDownloadingUpdate -> if (language == Language.BENGALI) "আপডেট ডাউনলোড হচ্ছে..." else "Downloading..."
-                                        isInstallingUpdate -> if (language == Language.BENGALI) "ইনস্টল হচ্ছে..." else "Installing..."
-                                        else -> "Update Now"
-                                    },
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    color = Color.White
-                                )
-                                Text(
-                                    text = if (isDownloadingUpdate && totalBytes > 0) {
-                                        "${((downloadedBytes.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f) * 100).toInt()}% (${formatAuthBytes(downloadedBytes)} / ${formatAuthBytes(totalBytes)})"
-                                    } else if (autoInstallWhenApkReady && pendingUpdate.apkDownloadUrl.isNullOrBlank()) {
-                                        if (language == Language.BENGALI) "নতুন আপডেট তৈরি হচ্ছে, অটো ইনস্টল হবে..." else "Preparing update, installing automatically..."
-                                    } else {
-                                        if (language == Language.BENGALI) "আপডেট করার পর লগইন অপশন চালু হবে" else "Login unlocks right after updating"
-                                    },
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = Color.White.copy(alpha = 0.9f)
-                                )
-                            }
+                            Text(
+                                text = when {
+                                    isDownloadingUpdate && totalBytes > 0 ->
+                                        "${((downloadedBytes.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f) * 100).toInt()}%"
+                                    isDownloadingUpdate -> if (language == Language.BENGALI) "ডাউনলোড হচ্ছে..." else "Downloading..."
+                                    isInstallingUpdate -> if (language == Language.BENGALI) "ইনস্টল হচ্ছে..." else "Installing..."
+                                    else -> "Update Now"
+                                },
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = Color.White,
+                                modifier = Modifier.weight(1f)
+                            )
                             Icon(
                                 imageVector = Icons.Default.ChevronRight,
                                 contentDescription = null,
@@ -664,7 +636,7 @@ fun AuthScreen(
                         }
                     }
 
-                    if (!updateStatusMsg.isNullOrBlank()) {
+                    if (!updateStatusMsg.isNullOrBlank() && (pendingInstallAfterPermission || (autoInstallWhenApkReady && pendingUpdate.apkDownloadUrl.isNullOrBlank()))) {
                         Text(
                             text = updateStatusMsg!!,
                             style = MaterialTheme.typography.bodySmall,
@@ -674,7 +646,7 @@ fun AuthScreen(
                         )
                     }
                 } else {
-                    // PRIMARY SIGN-IN BUTTON: "গুগল দিয়ে প্রবেশ করুন" (Shown automatically when up to date)
+                    // PRIMARY SIGN-IN BUTTON: "গুগল দিয়ে প্রবেশ করুন" (Active automatically when up to date)
                     Card(
                         onClick = {
                             isLoading = true
@@ -714,14 +686,14 @@ fun AuthScreen(
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .size(48.dp)
+                                    .size(44.dp)
                                     .clip(CircleShape)
                                     .background(Color.White.copy(alpha = 0.2f)),
                                 contentAlignment = Alignment.Center
                             ) {
                                 if (isLoading) {
                                     CircularProgressIndicator(
-                                        modifier = Modifier.size(24.dp),
+                                        modifier = Modifier.size(22.dp),
                                         strokeWidth = 2.5.dp,
                                         color = Color.White
                                     )
@@ -730,30 +702,21 @@ fun AuthScreen(
                                         imageVector = Icons.Default.Group,
                                         contentDescription = "Sign In",
                                         tint = Color.White,
-                                        modifier = Modifier.size(26.dp)
+                                        modifier = Modifier.size(24.dp)
                                     )
                                 }
                             }
                             Spacer(modifier = Modifier.width(16.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = if (language == Language.BENGALI)
-                                        "গুগল দিয়ে প্রবেশ করুন"
-                                    else
-                                        "Sign In with Google",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = Color.White
-                                )
-                                Text(
-                                    text = if (language == Language.BENGALI)
-                                        "মেস মিল ও খরচের হিসাব দেখতে প্রবেশ করুন"
-                                    else
-                                        "Sign in to view meals and expenses",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = Color.White.copy(alpha = 0.85f)
-                                )
-                            }
+                            Text(
+                                text = if (language == Language.BENGALI)
+                                    "গুগল দিয়ে প্রবেশ করুন"
+                                else
+                                    "Sign In with Google",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White,
+                                modifier = Modifier.weight(1f)
+                            )
                             Icon(
                                 imageVector = Icons.Default.ChevronRight,
                                 contentDescription = null,
@@ -763,6 +726,47 @@ fun AuthScreen(
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+fun UpdateCheckLoadingScreen() {
+    Surface(
+        modifier = Modifier.fillMaxSize(),
+        color = MaterialTheme.colorScheme.background
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(24.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(20.dp)
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(28.dp),
+                    border = BorderStroke(1.5.dp, AmberSecondary.copy(alpha = 0.7f)),
+                    tonalElevation = 4.dp,
+                    modifier = Modifier.size(100.dp)
+                ) {
+                    Image(
+                        painter = painterResource(id = R.drawable.ic_messmate_logo_1793280490399),
+                        contentDescription = "MessMate Logo",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .clip(RoundedCornerShape(28.dp))
+                    )
+                }
+                CircularProgressIndicator(
+                    color = EmeraldPrimary,
+                    modifier = Modifier.size(32.dp),
+                    strokeWidth = 3.dp
+                )
             }
         }
     }
@@ -836,16 +840,5 @@ fun performSignOut(
         } finally {
             onSignedOut()
         }
-    }
-}
-
-private fun formatAuthBytes(bytes: Long): String {
-    if (bytes <= 0L) return "0 B"
-    val kb = bytes / 1024.0
-    val mb = kb / 1024.0
-    return when {
-        mb >= 1.0 -> String.format(Locale.US, "%.1f MB", mb)
-        kb >= 1.0 -> String.format(Locale.US, "%.0f KB", kb)
-        else -> "$bytes B"
     }
 }

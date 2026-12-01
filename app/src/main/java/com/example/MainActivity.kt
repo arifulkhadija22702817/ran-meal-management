@@ -42,7 +42,6 @@ import com.example.ui.components.InitialAdminClaimDialog
 import com.example.ui.theme.AmberSecondary
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
-import androidx.compose.material.icons.filled.Language
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -73,7 +72,6 @@ import com.example.ui.screens.AdminAuditScreen
 import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.BazaarScreen
 import com.example.ui.screens.DashboardScreen
-import com.example.ui.screens.ForceUpdateScreen
 import com.example.ui.screens.JomaTkScreen
 import com.example.ui.screens.MealSheetScreen
 import com.example.ui.screens.ReportsScreen
@@ -229,17 +227,9 @@ fun AppRoot() {
         }
     }
 
-    if (requiredUpdate != null && canEnterMainApp) {
-        ForceUpdateScreen(
-            release = requiredUpdate!!,
-            language = language,
-            isChecking = isManualUpdateChecking,
-            onToggleLanguage = { viewModel.toggleLanguage() },
-            onRecheckUpdate = { runUpdateCheck(true) }
-        )
-    } else if (!isInitialUpdateCheckDone) {
-        UpdateCheckLoadingScreen(language = language)
-    } else if (canEnterMainApp) {
+    if (!isInitialUpdateCheckDone) {
+        UpdateCheckLoadingScreen()
+    } else if (requiredUpdate == null && canEnterMainApp) {
         MainAppContent(
             viewModel = viewModel,
             showAdmin3TierDialogInitial = showAdmin3TierDialog,
@@ -255,29 +245,7 @@ fun AppRoot() {
         )
     } else {
         Scaffold(
-            contentWindowInsets = WindowInsets.safeDrawing,
-            topBar = {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.End
-                ) {
-                    TextButton(
-                        onClick = { viewModel.toggleLanguage() },
-                        modifier = Modifier.testTag("preauth_language_btn")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Language,
-                            contentDescription = "Language",
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(language.label, fontWeight = FontWeight.Bold)
-                    }
-                }
-            }
+            contentWindowInsets = WindowInsets.safeDrawing
         ) { innerPadding ->
             Box(
                 modifier = Modifier
