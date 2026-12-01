@@ -60,10 +60,14 @@ import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import com.example.BuildConfig
 import com.example.R
 import com.example.data.model.Mess
+import com.example.data.service.GitHubLiveDiagnostics
 import com.example.ui.Language
+import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.SystemUpdate
 import com.example.ui.components.AdminPasswordRecoveryDialog
 import com.example.ui.components.AdminPasswordVerificationDialog
@@ -99,6 +103,7 @@ fun AuthScreen(
     onAuthSuccess: () -> Unit = onMemberAuthSuccess,
     isCheckingUpdate: Boolean = false,
     updateCheckNotice: String? = null,
+    liveDiagnostics: GitHubLiveDiagnostics? = null,
     onCheckForUpdate: () -> Unit = {},
     onOpenUpdateTab: () -> Unit = {}
 ) {
@@ -194,6 +199,7 @@ fun AuthScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .verticalScroll(rememberScrollState())
                 .padding(24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
@@ -421,6 +427,35 @@ fun AuthScreen(
                                 color = EmeraldPrimary,
                                 textAlign = TextAlign.Center
                             )
+                        } else if (liveDiagnostics?.latestCommit != null) {
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = AmberSecondary.copy(alpha = 0.12f),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.NotificationsActive,
+                                        contentDescription = null,
+                                        tint = AmberSecondary,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = if (language == Language.BENGALI)
+                                            "GitHub Push (${liveDiagnostics.latestCommit.sha.take(7)}): ${liveDiagnostics.latestCommit.message}"
+                                        else
+                                            "GitHub Push (${liveDiagnostics.latestCommit.sha.take(7)}): ${liveDiagnostics.latestCommit.message}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 2
+                                    )
+                                }
+                            }
                         }
 
                         Spacer(modifier = Modifier.height(8.dp))

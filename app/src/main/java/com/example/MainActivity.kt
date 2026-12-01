@@ -42,6 +42,15 @@ import com.example.ui.components.InitialAdminClaimDialog
 import com.example.ui.theme.AmberSecondary
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.filled.Language
+import androidx.compose.material.icons.filled.NotificationsActive
+import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRow
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -54,6 +63,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.credentials.CredentialManager
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -148,7 +158,7 @@ fun AppRoot() {
     var isManualUpdateChecking by remember { mutableStateOf(false) }
     var manualUpdateNotice by remember { mutableStateOf<String?>(null) }
     var liveDiagnostics by remember { mutableStateOf<GitHubLiveDiagnostics?>(null) }
-    var showPreAuthUpdateTab by remember { mutableStateOf(false) }
+    var preAuthTabIndex by remember { mutableIntStateOf(0) }
 
     val runUpdateCheck: (Boolean) -> Unit = { manual ->
         coroutineScope.launch {
@@ -278,65 +288,152 @@ fun AppRoot() {
             onCheckForUpdate = { runUpdateCheck(true) },
             onTriggerForceUpdateGate = { release -> requiredUpdate = release }
         )
-    } else if (showPreAuthUpdateTab) {
-        GitHubUpdateTabScreen(
-            language = language,
-            diagnostics = liveDiagnostics,
-            isChecking = isManualUpdateChecking,
-            onRefreshCheck = { runUpdateCheck(true) },
-            onTriggerForceUpdateGate = { release -> requiredUpdate = release },
-            onToggleLanguage = { viewModel.toggleLanguage() },
-            onBack = { showPreAuthUpdateTab = false }
-        )
     } else {
-        AuthScreen(
-            mess = mess,
-            language = language,
-            onEnterAsGuest = {
-                viewModel.enterAsGuest()
-            },
-            onMemberAuthSuccess = {
-                showAdmin3TierDialog = false
-                currentUser = if (isFirebaseReady) Firebase.auth.currentUser else null
-                // All logins enter with standard user access initially.
-                // If this is the registered admin Gmail, they unlock admin via password.
-                viewModel.setAdminAuthenticated(false)
-                viewModel.syncUserProfile()
-            },
-            onAdminAuthRequested = {
-                showAdmin3TierDialog = true
-                currentUser = if (isFirebaseReady) Firebase.auth.currentUser else null
-                viewModel.syncUserProfile()
-            },
-            onAdminAuthSuccess = {
-                showAdmin3TierDialog = false
-                viewModel.setAdminAuthenticated(true)
-                currentUser = if (isFirebaseReady) Firebase.auth.currentUser else null
-                viewModel.syncUserProfile()
-            },
-            onClaimInitialAdmin = { password, onSuccess, onFailure ->
-                viewModel.claimInitialAdmin(password, onSuccess, onFailure)
-            },
-            onRecoverAdminPassword = { newPassword, onSuccess, onFailure ->
-                viewModel.recoverAdminPassword(newPassword, onSuccess, onFailure)
-            },
-            onVerifyAdminPasswordAsync = { password, onSuccess, onFailure ->
-                viewModel.verifyAdminPassword(password, onSuccess, onFailure)
-            },
-            onRequestAdminOtp = { email, onResult ->
-                viewModel.requestAdminOtp(email, onResult)
-            },
-            onVerifyAdminOtp = { code, email, onSuccess, onFailure ->
-                viewModel.verifyAdminOtp(code, email, onSuccess, onFailure)
-            },
-            isCheckingUpdate = isManualUpdateChecking,
-            updateCheckNotice = manualUpdateNotice,
-            onCheckForUpdate = { runUpdateCheck(true) },
-            onOpenUpdateTab = {
-                showPreAuthUpdateTab = true
-                runUpdateCheck(true)
+        BackHandler(enabled = preAuthTabIndex == 1) {
+            preAuthTabIndex = 0
+        }
+        val hasPreAuthUpdateNotice = liveDiagnostics?.isUpdateRequired == true ||
+            (liveDiagnostics?.latestCommit != null && liveDiagnostics?.latestRelease == null)
+        Scaffold(
+            contentWindowInsets = WindowInsets.safeDrawing,
+            topBar = {
+                Column {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = "Meal Management",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        TextButton(
+                            onClick = { viewModel.toggleLanguage() },
+                            modifier = Modifier.testTag("preauth_language_btn")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Language,
+                                contentDescription = "Language",
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(language.label, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                    TabRow(
+                        selectedTabIndex = preAuthTabIndex,
+                        containerColor = MaterialTheme.colorScheme.surface
+                    ) {
+                        Tab(
+                            selected = preAuthTabIndex == 0,
+                            onClick = { preAuthTabIndex = 0 },
+                            modifier = Modifier.testTag("preauth_tab_signin"),
+                            text = {
+                                Text(
+                                    text = if (language == Language.BENGALI) "প্রবেশ / লগইন" else "Sign In",
+                                    fontWeight = if (preAuthTabIndex == 0) FontWeight.Bold else FontWeight.Normal
+                                )
+                            }
+                        )
+                        Tab(
+                            selected = preAuthTabIndex == 1,
+                            onClick = {
+                                preAuthTabIndex = 1
+                                runUpdateCheck(true)
+                            },
+                            modifier = Modifier.testTag("preauth_tab_update"),
+                            text = {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        text = if (language == Language.BENGALI) "অ্যাপ আপডেট" else "App Update",
+                                        fontWeight = if (preAuthTabIndex == 1) FontWeight.Bold else FontWeight.Normal
+                                    )
+                                    if (hasPreAuthUpdateNotice) {
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Box(
+                                            modifier = Modifier
+                                                .size(8.dp)
+                                                .background(
+                                                    color = MaterialTheme.colorScheme.error,
+                                                    shape = CircleShape
+                                                )
+                                        )
+                                    }
+                                }
+                            }
+                        )
+                    }
+                }
             }
-        )
+        ) { innerPadding ->
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+            ) {
+                if (preAuthTabIndex == 0) {
+                    AuthScreen(
+                        mess = mess,
+                        language = language,
+                        onEnterAsGuest = {
+                            viewModel.enterAsGuest()
+                        },
+                        onMemberAuthSuccess = {
+                            showAdmin3TierDialog = false
+                            currentUser = if (isFirebaseReady) Firebase.auth.currentUser else null
+                            viewModel.setAdminAuthenticated(false)
+                            viewModel.syncUserProfile()
+                        },
+                        onAdminAuthRequested = {
+                            showAdmin3TierDialog = true
+                            currentUser = if (isFirebaseReady) Firebase.auth.currentUser else null
+                            viewModel.syncUserProfile()
+                        },
+                        onAdminAuthSuccess = {
+                            showAdmin3TierDialog = false
+                            viewModel.setAdminAuthenticated(true)
+                            currentUser = if (isFirebaseReady) Firebase.auth.currentUser else null
+                            viewModel.syncUserProfile()
+                        },
+                        onClaimInitialAdmin = { password, onSuccess, onFailure ->
+                            viewModel.claimInitialAdmin(password, onSuccess, onFailure)
+                        },
+                        onRecoverAdminPassword = { newPassword, onSuccess, onFailure ->
+                            viewModel.recoverAdminPassword(newPassword, onSuccess, onFailure)
+                        },
+                        onVerifyAdminPasswordAsync = { password, onSuccess, onFailure ->
+                            viewModel.verifyAdminPassword(password, onSuccess, onFailure)
+                        },
+                        onRequestAdminOtp = { email, onResult ->
+                            viewModel.requestAdminOtp(email, onResult)
+                        },
+                        onVerifyAdminOtp = { code, email, onSuccess, onFailure ->
+                            viewModel.verifyAdminOtp(code, email, onSuccess, onFailure)
+                        },
+                        isCheckingUpdate = isManualUpdateChecking,
+                        updateCheckNotice = manualUpdateNotice,
+                        liveDiagnostics = liveDiagnostics,
+                        onCheckForUpdate = { runUpdateCheck(true) },
+                        onOpenUpdateTab = {
+                            preAuthTabIndex = 1
+                            runUpdateCheck(true)
+                        }
+                    )
+                } else {
+                    GitHubUpdateTabScreen(
+                        language = language,
+                        diagnostics = liveDiagnostics,
+                        isChecking = isManualUpdateChecking,
+                        onRefreshCheck = { runUpdateCheck(true) },
+                        onTriggerForceUpdateGate = { release -> requiredUpdate = release }
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -653,6 +750,7 @@ fun MainAppContent(
 
             val hasPendingUpdate = liveDiagnostics?.isUpdateRequired == true ||
                 (liveDiagnostics?.latestCommit != null && liveDiagnostics.latestRelease == null)
+            val updateTabIndex = if (isAdmin) 8 else 6
 
             NavigationTabRow(
                 selectedTabIndex = selectedTabIndex,
@@ -661,6 +759,56 @@ fun MainAppContent(
                 isAdmin = isAdmin,
                 hasPendingUpdate = hasPendingUpdate
             )
+
+            if (hasPendingUpdate && selectedTabIndex != updateTabIndex && liveDiagnostics?.latestCommit != null) {
+                Surface(
+                    color = AmberSecondary.copy(alpha = 0.14f),
+                    border = BorderStroke(1.dp, AmberSecondary.copy(alpha = 0.45f)),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 6.dp)
+                        .clickable { selectedTabIndex = updateTabIndex }
+                        .testTag("main_push_notice_banner")
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.NotificationsActive,
+                                contentDescription = null,
+                                tint = AmberSecondary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = if (language == Language.BENGALI)
+                                    "GitHub-এ নতুন Push (${liveDiagnostics.latestCommit.sha.take(7)}): ${liveDiagnostics.latestCommit.message}"
+                                else
+                                    "New GitHub Push (${liveDiagnostics.latestCommit.sha.take(7)}): ${liveDiagnostics.latestCommit.message}",
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = if (language == Language.BENGALI) "দেখুন" else "View",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = AmberSecondary
+                        )
+                    }
+                }
+            }
 
             Box(modifier = Modifier.fillMaxSize()) {
                 when (selectedTabIndex) {
