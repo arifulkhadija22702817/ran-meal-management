@@ -40,9 +40,12 @@ import java.util.Locale
 import java.util.UUID
 
 class MessRepository(
-    val db: FirebaseFirestore,
+    private val dbOrNull: FirebaseFirestore?,
     private val prefs: android.content.SharedPreferences? = null
 ) {
+    val db: FirebaseFirestore
+        get() = dbOrNull ?: throw IllegalStateException("Firebase is not initialized (missing google-services.json)")
+
     companion object {
         private const val TAG = "MessRepository"
         const val DEFAULT_MESS_ID = "main_mess"
@@ -129,26 +132,40 @@ class MessRepository(
         }
 
         fun create(context: Context): MessRepository {
-            try {
+            val firebaseReady = try {
                 if (com.google.firebase.FirebaseApp.getApps(context).isEmpty()) {
-                    com.google.firebase.FirebaseApp.initializeApp(context)
+                    com.google.firebase.FirebaseApp.initializeApp(context) != null
+                } else {
+                    true
                 }
             } catch (e: Exception) {
                 Log.w(TAG, "FirebaseApp initialization check: ${e.message}")
+                false
             }
-            val dbId = context.getString(R.string.firestore_database_id)
-            val firestore = FirebaseFirestore.getInstance(dbId)
-            try {
-                val settings = com.google.firebase.firestore.FirebaseFirestoreSettings.Builder()
-                    .setLocalCacheSettings(
-                        com.google.firebase.firestore.PersistentCacheSettings.newBuilder()
-                            .setSizeBytes(com.google.firebase.firestore.FirebaseFirestoreSettings.CACHE_SIZE_UNLIMITED)
-                            .build()
-                    )
-                    .build()
-                firestore.firestoreSettings = settings
-            } catch (e: Exception) {
-                Log.w(TAG, "Persistent cache setting: ${e.message}")
+            val firestore = if (firebaseReady) {
+                try {
+                    val dbId = context.getString(R.string.firestore_database_id)
+                    FirebaseFirestore.getInstance(dbId).also { fs ->
+                        try {
+                            val settings = com.google.firebase.firestore.FirebaseFirestoreSettings.Builder()
+                                .setLocalCacheSettings(
+                                    com.google.firebase.firestore.PersistentCacheSettings.newBuilder()
+                                        .setSizeBytes(com.google.firebase.firestore.FirebaseFirestoreSettings.CACHE_SIZE_UNLIMITED)
+                                        .build()
+                                )
+                                .build()
+                            fs.firestoreSettings = settings
+                        } catch (e: Exception) {
+                            Log.w(TAG, "Persistent cache setting: ${e.message}")
+                        }
+                    }
+                } catch (e: Exception) {
+                    Log.w(TAG, "FirebaseFirestore initialization skipped: ${e.message}")
+                    null
+                }
+            } else {
+                Log.w(TAG, "FirebaseApp not initialized (google-services.json missing). Running without Firestore.")
+                null
             }
             val sharedPrefs = context.applicationContext.getSharedPreferences(
                 "messmate_session_prefs",
@@ -212,13 +229,23 @@ class MessRepository(
         prefs?.edit()?.remove("copied_meal_dates")?.apply()
     }
 
-    val auth = Firebase.auth
+    private val firebaseAuth: com.google.firebase.auth.FirebaseAuth?
+        get() = if (dbOrNull != null) {
+            try {
+                Firebase.auth
+            } catch (_: Exception) {
+                null
+            }
+        } else null
 
-    fun getCurrentUserUid(): String? = auth.currentUser?.uid
-    fun getCurrentUserEmail(): String? = auth.currentUser?.email
+    val auth: com.google.firebase.auth.FirebaseAuth
+        get() = firebaseAuth ?: throw IllegalStateException("Firebase Auth is not initialized (missing google-services.json)")
+
+    fun getCurrentUserUid(): String? = firebaseAuth?.currentUser?.uid
+    fun getCurrentUserEmail(): String? = firebaseAuth?.currentUser?.email
 
     private fun requireUserId(): String {
-        return auth.currentUser?.uid
+        return firebaseAuth?.currentUser?.uid
             ?: throw IllegalStateException("Authentication required")
     }
 
@@ -234,19 +261,31 @@ class MessRepository(
     }
 
     fun observeAuthUid(): Flow<String?> = callbackFlow {
-        val listener = com.google.firebase.auth.FirebaseAuth.AuthStateListener { firebaseAuth ->
-            trySend(firebaseAuth.currentUser?.uid)
+        val activeAuth = firebaseAuth
+        if (activeAuth == null) {
+            trySend(null)
+            awaitClose { }
+            return@callbackFlow
         }
-        auth.addAuthStateListener(listener)
-        trySend(auth.currentUser?.uid)
-        awaitClose { auth.removeAuthStateListener(listener) }
+        val listener = com.google.firebase.auth.FirebaseAuth.AuthStateListener { fa ->
+            trySend(fa.currentUser?.uid)
+        }
+        activeAuth.addAuthStateListener(listener)
+        trySend(activeAuth.currentUser?.uid)
+        awaitClose { activeAuth.removeAuthStateListener(listener) }
     }.distinctUntilChanged()
 
     /**
      * Observes the mess document in real-time without crashing on connection errors.
      */
     fun observeMess(messId: String = DEFAULT_MESS_ID): Flow<Mess?> = callbackFlow {
-        val docRef = db.collection("messes").document(messId)
+        val activeDb = dbOrNull
+        if (activeDb == null) {
+            trySend(null)
+            awaitClose { }
+            return@callbackFlow
+        }
+        val docRef = activeDb.collection("messes").document(messId)
         val registration = docRef.addSnapshotListener { snapshot, error ->
             if (error != null) {
                 Log.w(TAG, "observeMess snapshot error: ${error.message}")

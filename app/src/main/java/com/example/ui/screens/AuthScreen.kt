@@ -436,6 +436,10 @@ fun performGoogleSignIn(
     onError: (String) -> Unit,
     onCancelled: () -> Unit
 ) {
+    if (com.google.firebase.FirebaseApp.getApps(context).isEmpty()) {
+        onError("Firebase config (google-services.json) is missing in this build.")
+        return
+    }
     val clientId = try {
         val resId = context.resources.getIdentifier("default_web_client_id", "string", context.packageName)
         if (resId != 0) context.getString(resId) else ""
@@ -478,7 +482,12 @@ fun performSignOut(
     coroutineScope: CoroutineScope,
     onSignedOut: () -> Unit
 ) {
-    Firebase.auth.signOut()
+    if (com.google.firebase.FirebaseApp.getApps(context).isNotEmpty()) {
+        try {
+            Firebase.auth.signOut()
+        } catch (_: Exception) {
+        }
+    }
     coroutineScope.launch {
         try {
             credentialManager.clearCredentialState(ClearCredentialStateRequest())

@@ -124,7 +124,14 @@ fun AppRoot() {
         }
     }
 
-    var currentUser by remember { mutableStateOf(Firebase.auth.currentUser) }
+    val isFirebaseReady = remember(appContext) {
+        com.google.firebase.FirebaseApp.getApps(appContext).isNotEmpty()
+    }
+    var currentUser by remember {
+        mutableStateOf(
+            if (isFirebaseReady) try { Firebase.auth.currentUser } catch (_: Exception) { null } else null
+        )
+    }
     val isGuest by viewModel.isGuestUser.collectAsState()
     val isAdminAuth by viewModel.isAdminAuthenticated.collectAsState()
     val mess by viewModel.messState.collectAsState()
@@ -216,13 +223,17 @@ fun AppRoot() {
         }
     }
 
-    DisposableEffect(Unit) {
-        val listener = FirebaseAuth.AuthStateListener { auth ->
-            currentUser = auth.currentUser
-        }
-        Firebase.auth.addAuthStateListener(listener)
-        onDispose {
-            Firebase.auth.removeAuthStateListener(listener)
+    DisposableEffect(isFirebaseReady) {
+        if (!isFirebaseReady) {
+            onDispose { }
+        } else {
+            val listener = FirebaseAuth.AuthStateListener { auth ->
+                currentUser = auth.currentUser
+            }
+            Firebase.auth.addAuthStateListener(listener)
+            onDispose {
+                Firebase.auth.removeAuthStateListener(listener)
+            }
         }
     }
 
@@ -267,7 +278,7 @@ fun AppRoot() {
             },
             onMemberAuthSuccess = {
                 showAdmin3TierDialog = false
-                currentUser = Firebase.auth.currentUser
+                currentUser = if (isFirebaseReady) Firebase.auth.currentUser else null
                 // All logins enter with standard user access initially.
                 // If this is the registered admin Gmail, they unlock admin via password.
                 viewModel.setAdminAuthenticated(false)
@@ -275,13 +286,13 @@ fun AppRoot() {
             },
             onAdminAuthRequested = {
                 showAdmin3TierDialog = true
-                currentUser = Firebase.auth.currentUser
+                currentUser = if (isFirebaseReady) Firebase.auth.currentUser else null
                 viewModel.syncUserProfile()
             },
             onAdminAuthSuccess = {
                 showAdmin3TierDialog = false
                 viewModel.setAdminAuthenticated(true)
-                currentUser = Firebase.auth.currentUser
+                currentUser = if (isFirebaseReady) Firebase.auth.currentUser else null
                 viewModel.syncUserProfile()
             },
             onClaimInitialAdmin = { password, onSuccess, onFailure ->
@@ -350,7 +361,12 @@ fun MainAppContent(
         }
     }
 
-    val currentAuthUser = Firebase.auth.currentUser
+    val mainContext = LocalContext.current
+    val currentAuthUser = try {
+        if (com.google.firebase.FirebaseApp.getApps(mainContext).isNotEmpty()) Firebase.auth.currentUser else null
+    } catch (_: Exception) {
+        null
+    }
     val currentEmail = currentAuthUser?.email?.trim()?.lowercase() ?: ""
     val managerEmail = mess?.managerEmail?.trim()?.lowercase() ?: ""
 
