@@ -227,4 +227,66 @@ class GitHubUpdateServiceTest {
         val newPushCheck = GitHubUpdateService.hasCommitChangedSinceBaseline(context, "2222222bbbbbbbb")
         assertTrue(newPushCheck)
     }
+
+    @Test
+    fun testArchiveVersionAndSigningDigestValidation() {
+        assertFalse(
+            GitHubUpdateService.isArchiveVersionAcceptable(
+                archiveVersionCode = 5L,
+                installedVersionCode = 6L,
+                expectedReleaseVersionCode = 7
+            )
+        )
+        assertFalse(
+            GitHubUpdateService.isArchiveVersionAcceptable(
+                archiveVersionCode = 6L,
+                installedVersionCode = 6L,
+                expectedReleaseVersionCode = 7
+            )
+        )
+        assertTrue(
+            GitHubUpdateService.isArchiveVersionAcceptable(
+                archiveVersionCode = 7L,
+                installedVersionCode = 6L,
+                expectedReleaseVersionCode = 7
+            )
+        )
+
+        assertTrue(
+            GitHubUpdateService.doSigningDigestsMatch(
+                setOf("AA:BB:CC"),
+                setOf("AA:BB:CC", "DD:EE:FF")
+            )
+        )
+        assertFalse(
+            GitHubUpdateService.doSigningDigestsMatch(
+                setOf("AA:BB:CC"),
+                setOf("11:22:33")
+            )
+        )
+    }
+
+    @Test
+    fun testGetDownloadedApkRejectsCorruptOrUnpublishedRelease() {
+        val context = org.robolectric.RuntimeEnvironment.getApplication()
+        val updatesDir = java.io.File(context.cacheDir, "updates").apply { mkdirs() }
+        val badApk = java.io.File(updatesDir, "messmate-1.0+abc1234.apk")
+        badApk.writeText("not-a-zip-apk")
+
+        val commitPendingRelease = com.example.data.service.GitHubReleaseInfo(
+            tagName = "commit-abc1234",
+            versionName = "1.0+abc1234",
+            versionCode = 2,
+            releaseTitle = "New Commit",
+            releaseNotes = "Push",
+            htmlUrl = "https://github.com/example/releases",
+            publishedAt = "",
+            apkDownloadUrl = null,
+            apkFileName = null,
+            apkSizeBytes = 0L
+        )
+        assertNull(GitHubUpdateService.getDownloadedApkIfReady(context, commitPendingRelease))
+        GitHubUpdateService.clearDownloadedApks(context)
+        assertFalse(badApk.exists())
+    }
 }

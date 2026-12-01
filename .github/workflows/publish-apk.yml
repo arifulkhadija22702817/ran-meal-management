@@ -87,6 +87,39 @@ jobs:
             fi
           fi
 
+          GS_META=$(python3 - <<'PYEOF'
+          import json, os
+          app_id = "1:1048575882327:android:f8df4cb997fcb64f5b9f12"
+          gs_proj = ""
+          sa_proj = ""
+          try:
+              with open("app/google-services.json") as f:
+                  gs = json.load(f)
+              gs_proj = gs.get("project_info", {}).get("project_id", "")
+              clients = gs.get("client", [])
+              if clients:
+                  cid = clients[0].get("client_info", {}).get("mobilesdk_app_id", "")
+                  if cid:
+                      app_id = cid
+          except Exception:
+              pass
+          sa_raw = os.environ.get("FIREBASE_SA", "").strip()
+          if sa_raw:
+              try:
+                  sa_proj = json.loads(sa_raw).get("project_id", "")
+              except Exception:
+                  pass
+          print(f"{app_id}|{gs_proj}|{sa_proj}")
+          PYEOF
+          )
+          GS_APP_ID=$(printf '%s' "$GS_META" | cut -d'|' -f1)
+          GS_PROJ=$(printf '%s' "$GS_META" | cut -d'|' -f2)
+          SA_PROJ=$(printf '%s' "$GS_META" | cut -d'|' -f3)
+          echo "firebase_app_id=$GS_APP_ID" >> "$GITHUB_OUTPUT"
+          if [ -n "$SA_PROJ" ] && [ -n "$GS_PROJ" ] && [ "$SA_PROJ" != "$GS_PROJ" ]; then
+            echo "::warning::FIREBASE_SERVICE_ACCOUNT is for Firebase project '$SA_PROJ', but app/google-services.json is for '$GS_PROJ'! Update FIREBASE_SERVICE_ACCOUNT or set UPDATE_NOTIFY_EMAIL for OTP_EMAIL_WEBHOOK_URL."
+          fi
+
           mkdir -p app/build
           echo "{\"versionCode\":${CI_VERSION_CODE},\"versionName\":\"${CI_VERSION_NAME}\"}" > app/build/version.json
 
@@ -171,6 +204,7 @@ jobs:
           } >> "$GITHUB_OUTPUT"
 
       - name: Publish to GitHub Release (In-App Update Feed)
+        id: gh_release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.meta.outputs.tag }}
@@ -182,45 +216,145 @@ jobs:
             app/build/version.json
 
       - name: Distribute via Firebase App Distribution (Email Notification)
+        id: firebase_dist
         if: steps.build.outputs.firebase_enabled == 'true'
         continue-on-error: true
         uses: wzieba/Firebase-Distribution-Github-Action@v1
         with:
-          appId: ${{ secrets.FIREBASE_APP_ID || '1:1048575882327:android:f8df4cb997fcb64f5b9f12' }}
+          appId: ${{ secrets.FIREBASE_APP_ID || steps.build.outputs.firebase_app_id }}
           serviceCredentialsFileContent: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
-          groups: ${{ secrets.FIREBASE_TESTER_GROUPS || 'testers' }}
+          testers: ${{ secrets.FIREBASE_TESTER_EMAILS }}
+          groups: ${{ secrets.FIREBASE_TESTER_GROUPS || (secrets.FIREBASE_TESTER_EMAILS == '' && 'testers' || '') }}
           file: ${{ steps.build.outputs.apk_path }}
           releaseNotes: ${{ steps.meta.outputs.notes }}
 
-      - name: Send Update Email via Webhook (If Configured)
+      - name: Send Update Email Notifications (Webhook & Optional SMTP)
+        id: email_notify
         continue-on-error: true
         env:
-          WEBHOOK_URL: ${{ secrets.OTP_EMAIL_WEBHOOK_URL }}
-          NOTIFY_EMAIL: ${{ secrets.UPDATE_NOTIFY_EMAIL }}
+          WEBHOOK_URL: ${{ secrets.OTP_EMAIL_WEBHOOK_URL || vars.OTP_EMAIL_WEBHOOK_URL }}
+          NOTIFY_EMAIL: ${{ secrets.UPDATE_NOTIFY_EMAIL || vars.UPDATE_NOTIFY_EMAIL || secrets.FIREBASE_TESTER_EMAILS || vars.FIREBASE_TESTER_EMAILS || secrets.ADMIN_EMAIL || vars.ADMIN_EMAIL }}
+          SMTP_EMAIL: ${{ secrets.SMTP_EMAIL }}
+          SMTP_APP_PASSWORD: ${{ secrets.SMTP_APP_PASSWORD }}
+          PUSHER_EMAIL: ${{ github.event.pusher.email }}
           TAG_NAME: ${{ steps.meta.outputs.tag }}
           RELEASE_NOTES: ${{ steps.meta.outputs.notes }}
           REPO_NAME: ${{ github.repository }}
+          FIREBASE_ENABLED: ${{ steps.build.outputs.firebase_enabled }}
+          FIREBASE_OUTCOME: ${{ steps.firebase_dist.outcome }}
         run: |
-          if [ -z "$WEBHOOK_URL" ] || [ -z "$NOTIFY_EMAIL" ]; then
-            echo "Email webhook notification skipped (OTP_EMAIL_WEBHOOK_URL or UPDATE_NOTIFY_EMAIL not set)."
-            exit 0
+          CLEAN_WEBHOOK=$(printf '%s' "$WEBHOOK_URL" | tr -d '[:space:]"')
+          TARGET_EMAILS="$NOTIFY_EMAIL"
+          if [ -z "$TARGET_EMAILS" ]; then
+            GIT_EMAIL=$(git log -1 --pretty=%ae 2>/dev/null || true)
+            for CAND in "$PUSHER_EMAIL" "$GIT_EMAIL" "$SMTP_EMAIL"; do
+              if [ -n "$CAND" ] && ! printf '%s' "$CAND" | grep -qi "users\.noreply\.github\.com" && printf '%s' "$CAND" | grep -q "@"; then
+                TARGET_EMAILS="$CAND"
+                break
+              fi
+            done
           fi
+
           RELEASE_URL="https://github.com/${REPO_NAME}/releases/tag/${TAG_NAME}"
-          PAYLOAD=$(RELEASE_URL="$RELEASE_URL" python3 - <<'PYEOF'
-          import json, os
+          APK_URL="https://github.com/${REPO_NAME}/releases/download/${TAG_NAME}/app-${{ steps.build.outputs.build_type }}.apk"
+          WEBHOOK_SENT=false
+          SMTP_SENT=false
+
+          if [ -n "$CLEAN_WEBHOOK" ] && [ -n "$TARGET_EMAILS" ]; then
+            export RELEASE_URL APK_URL TARGET_EMAILS CLEAN_WEBHOOK
+            python3 - <<'PYEOF'
+          import json, os, subprocess, sys
+
+          emails = [e.strip() for e in os.environ.get("TARGET_EMAILS", "").split(",") if "@" in e]
+          webhook = os.environ["CLEAN_WEBHOOK"]
           tag = os.environ.get("TAG_NAME", "")
           notes = os.environ.get("RELEASE_NOTES", "")
-          url = os.environ.get("RELEASE_URL", "")
-          print(json.dumps({
-              "to": os.environ["NOTIFY_EMAIL"],
-              "appName": "MessMate",
-              "subject": f"MessMate New Update Available ({tag})",
-              "message": f"A new MessMate update ({tag}) was pushed to GitHub.\n\nChanges: {notes}\n\nOpen the app to update or download: {url}",
-              "versionName": tag,
-              "releaseUrl": url,
-          }))
-          PYEOF
+          release_url = os.environ.get("RELEASE_URL", "")
+          apk_url = os.environ.get("APK_URL", "")
+
+          plain_msg = (
+              f"MessMate-এর নতুন আপডেট ({tag}) GitHub-এ প্রকাশিত হয়েছে!\n\n"
+              f"পরিবর্তন (Changes): {notes}\n\n"
+              f"অ্যাপ ওপেন করে 'Update Now' চাপুন অথবা সরাসরি ডাউনলোড করুন:\n"
+              f"Release: {release_url}\nAPK: {apk_url}"
           )
-          curl -fsSL -X POST -H "Content-Type: application/json" -d "$PAYLOAD" "$WEBHOOK_URL" || true
+          html_msg = (
+              f"<h3>MessMate New Update ({tag})</h3>"
+              f"<p><b>Changes:</b> {notes}</p>"
+              f"<p>Open the MessMate app and tap <b>Update Now</b>, or download directly:</p>"
+              f"<p><a href='{apk_url}'>Download APK ({tag})</a> | <a href='{release_url}'>View GitHub Release</a></p>"
+          )
+
+          for recipient in emails:
+              payload = json.dumps({
+                  "to": recipient,
+                  "appName": "MessMate",
+                  "type": "app_update",
+                  "subject": f"MessMate Update Available ({tag})",
+                  "message": plain_msg,
+                  "body": plain_msg,
+                  "text": plain_msg,
+                  "htmlBody": html_msg,
+                  "versionName": tag,
+                  "releaseUrl": release_url,
+                  "apkUrl": apk_url,
+              })
+              # Do NOT use -X POST with -L because Google Apps Script 302-redirects to a GET echo URL.
+              proc = subprocess.run(
+                  ["curl", "-sS", "-L", "-w", "\nHTTP_CODE:%{http_code}", "-H", "Content-Type: application/json", "-d", payload, webhook],
+                  capture_output=True, text=True
+              )
+              print(f"Webhook -> {recipient}: exit={proc.returncode} output={proc.stdout.strip()} err={proc.stderr.strip()}")
+          PYEOF
+            WEBHOOK_SENT=true
+          else
+            echo "::warning::Webhook email skipped (OTP_EMAIL_WEBHOOK_URL configured: $([ -n "$CLEAN_WEBHOOK" ] && echo yes || echo no), recipient email found: $([ -n "$TARGET_EMAILS" ] && echo yes || echo no))."
+          fi
+
+          if [ -n "$SMTP_EMAIL" ] && [ -n "$SMTP_APP_PASSWORD" ] && [ -n "$TARGET_EMAILS" ]; then
+            export RELEASE_URL APK_URL TARGET_EMAILS
+            python3 - <<'PYEOF'
+          import os, smtplib
+          from email.mime.text import MIMEText
+
+          smtp_user = os.environ["SMTP_EMAIL"].strip()
+          smtp_pass = os.environ["SMTP_APP_PASSWORD"].strip().replace(" ", "")
+          recipients = [e.strip() for e in os.environ["TARGET_EMAILS"].split(",") if "@" in e]
+          tag = os.environ.get("TAG_NAME", "")
+          notes = os.environ.get("RELEASE_NOTES", "")
+          release_url = os.environ.get("RELEASE_URL", "")
+          apk_url = os.environ.get("APK_URL", "")
+
+          body = (
+              f"MessMate New Update Available ({tag})\n\n"
+              f"Changes: {notes}\n\n"
+              f"Open MessMate and tap 'Update Now', or download APK directly:\n"
+              f"APK: {apk_url}\nRelease: {release_url}\n"
+          )
+          msg = MIMEText(body, "plain", "utf-8")
+          msg["Subject"] = f"MessMate New Update Available ({tag})"
+          msg["From"] = smtp_user
+          msg["To"] = ", ".join(recipients)
+
+          with smtplib.SMTP_SSL("smtp.gmail.com", 465, timeout=20) as server:
+              server.login(smtp_user, smtp_pass)
+              server.sendmail(smtp_user, recipients, msg.as_string())
+          print(f"SMTP email sent to {recipients}")
+          PYEOF
+            SMTP_SENT=true
+          fi
+
+          {
+            echo "### MessMate Release & Email Status (${TAG_NAME})"
+            echo "- GitHub Release: [${TAG_NAME}](${RELEASE_URL})"
+            echo "- Firebase App Distribution enabled: \`${FIREBASE_ENABLED}\` (outcome: \`${FIREBASE_OUTCOME:-skipped}\`)"
+            echo "- Webhook Email attempted: \`${WEBHOOK_SENT}\` (target: \`${TARGET_EMAILS:-none}\`)"
+            echo "- Gmail SMTP Email attempted: \`${SMTP_SENT}\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          if [ "$FIREBASE_ENABLED" != "true" ] && [ "$WEBHOOK_SENT" != "true" ] && [ "$SMTP_SENT" != "true" ]; then
+            echo "::warning::No email channel is configured in GitHub Secrets! Add FIREBASE_SERVICE_ACCOUNT (+ FIREBASE_TESTER_EMAILS or group 'testers'), OR OTP_EMAIL_WEBHOOK_URL + UPDATE_NOTIFY_EMAIL, OR SMTP_EMAIL + SMTP_APP_PASSWORD."
+          fi
+
 
 

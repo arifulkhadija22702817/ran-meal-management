@@ -69,8 +69,12 @@ import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.SystemUpdate
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -78,11 +82,14 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.BuildConfig
 import com.example.R
 import com.example.data.model.Mess
+import com.example.data.service.ApkLaunchResult
 import com.example.data.service.GitHubLiveDiagnostics
 import com.example.data.service.GitHubReleaseInfo
 import com.example.data.service.GitHubUpdateService
+import com.example.data.service.InstallSessionEvent
 import com.example.ui.Language
 import com.example.ui.theme.NegativeRed
+import com.example.ui.theme.PositiveGreen
 import java.io.File
 import java.util.Locale
 import com.example.ui.components.AdminPasswordRecoveryDialog
@@ -137,55 +144,180 @@ fun AuthScreen(
     var adminTargetEmail by remember { mutableStateOf("") }
     var signedInUserEmailForInitialClaim by remember { mutableStateOf("") }
 
+    val justUpdatedNotice = remember { GitHubUpdateService.consumeJustUpdatedNotice(context) }
+    val installEvent by GitHubUpdateService.installEvents.collectAsState()
+
     var isDownloadingUpdate by remember(pendingUpdate?.tagName) { mutableStateOf(false) }
+    var isInstallingUpdate by remember(pendingUpdate?.tagName) { mutableStateOf(false) }
+    var pendingInstallAfterPermission by remember(pendingUpdate?.tagName) { mutableStateOf(false) }
+    var autoInstallWhenApkReady by remember(pendingUpdate?.tagName) { mutableStateOf(false) }
     var downloadedBytes by remember(pendingUpdate?.tagName) { mutableLongStateOf(0L) }
     var totalBytes by remember(pendingUpdate?.tagName) { mutableLongStateOf(pendingUpdate?.apkSizeBytes ?: 0L) }
-    var downloadedApk by remember(pendingUpdate?.tagName) {
+    var downloadedApk by remember(pendingUpdate?.tagName, pendingUpdate?.apkDownloadUrl) {
         mutableStateOf(pendingUpdate?.let { GitHubUpdateService.getDownloadedApkIfReady(context, it) })
     }
     var updateStatusMsg by remember(pendingUpdate?.tagName) { mutableStateOf<String?>(null) }
 
-    DisposableEffect(lifecycleOwner, downloadedApk) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME && downloadedApk != null && !isDownloadingUpdate) {
-                if (GitHubUpdateService.canInstallPackages(context)) {
+    LaunchedEffect(installEvent) {
+        when (val evt = installEvent) {
+            is InstallSessionEvent.PendingUserAction -> {
+                GitHubUpdateService.clearInstallEvent()
+                isInstallingUpdate = false
+                try {
+                    val launchIntent = android.content.Intent(evt.confirmIntent).apply {
+                        if (context !is Activity) {
+                            addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+                    }
+                    context.startActivity(launchIntent)
+                    errorMessage = null
                     updateStatusMsg = if (language == Language.BENGALI) {
-                        "এখন 'এখনই ইনস্টল করুন' চাপুন।"
+                        "সিস্টেম ইনস্টলার খোলা হয়েছে। 'Update / Install' চাপুন — আপডেটের পর লগইন অপশন চালু হবে।"
                     } else {
-                        "Tap 'Install Update Now' to finish updating."
+                        "System installer opened. Tap Update / Install — login unlocks after updating."
+                    }
+                } catch (e: Exception) {
+                    val readyFile = downloadedApk
+                    if (readyFile != null && GitHubUpdateService.launchApkInstaller(context, readyFile)) {
+                        updateStatusMsg = if (language == Language.BENGALI) {
+                            "ইনস্টলার খোলা হয়েছে। Update / Install চাপুন।"
+                        } else {
+                            "Installer opened. Tap Update / Install."
+                        }
+                    } else {
+                        errorMessage = if (language == Language.BENGALI) {
+                            "ইনস্টল প্রম্পট খোলা যায়নি: ${e.localizedMessage ?: "সমস্যা"}"
+                        } else {
+                            "Could not open install prompt: ${e.localizedMessage ?: "Error"}"
+                        }
+                    }
+                }
+            }
+            is InstallSessionEvent.Success -> {
+                GitHubUpdateService.clearInstallEvent()
+                isInstallingUpdate = false
+                downloadedApk = null
+                errorMessage = null
+                updateStatusMsg = if (language == Language.BENGALI) {
+                    "আপডেট সম্পন্ন হয়েছে! এখন গুগল দিয়ে লগইন করতে পারেন।"
+                } else {
+                    "Update complete! You can now sign in with Google."
+                }
+                onCheckForUpdate()
+            }
+            is InstallSessionEvent.Failure -> {
+                GitHubUpdateService.clearInstallEvent()
+                isInstallingUpdate = false
+                if (evt.isSignatureConflict) {
+                    downloadedApk = null
+                    errorMessage = if (language == Language.BENGALI) {
+                        "অ্যাপের সিগনেচার মিলছে না! পুরনো অ্যাপ Uninstall করে নিচে 'GitHub রিলিজ' থেকে নতুন APK ইনস্টল করুন — এরপর থেকে অটো আপডেট কাজ করবে।"
+                    } else {
+                        "App signature mismatch with current install! Uninstall this version once and install from 'GitHub Page' below."
+                    }
+                    updateStatusMsg = null
+                } else if (evt.isCancelled) {
+                    updateStatusMsg = if (language == Language.BENGALI) {
+                        "ইনস্টল বাতিল করা হয়েছে। আবার চেষ্টা করতে বাটনে চাপুন।"
+                    } else {
+                        "Install cancelled. Tap the button to try again."
+                    }
+                } else {
+                    downloadedApk = null
+                    errorMessage = if (language == Language.BENGALI) {
+                        "ইনস্টল ব্যর্থ: ${evt.message}"
+                    } else {
+                        "Install failed: ${evt.message}"
+                    }
+                    updateStatusMsg = null
+                }
+            }
+            null -> Unit
+        }
+    }
+
+    val launchUpdateInstallOrPermission: (File) -> Unit = { apkFile ->
+        if (!GitHubUpdateService.canInstallPackages(context)) {
+            pendingInstallAfterPermission = true
+            errorMessage = null
+            updateStatusMsg = if (language == Language.BENGALI) {
+                "Settings থেকে 'Allow from this source' অন করে ব্যাক করলেই ইনস্টল শুরু হবে।"
+            } else {
+                "Enable 'Allow from this source' in Settings and return to start installing."
+            }
+            GitHubUpdateService.openUnknownSourcesSettings(context)
+        } else {
+            pendingInstallAfterPermission = false
+            isInstallingUpdate = true
+            errorMessage = null
+            updateStatusMsg = if (language == Language.BENGALI) {
+                "আপডেট ইনস্টলার প্রস্তুত হচ্ছে..."
+            } else {
+                "Preparing update installer..."
+            }
+            coroutineScope.launch {
+                when (val res = GitHubUpdateService.startPackageInstallerSession(context, apkFile, pendingUpdate)) {
+                    ApkLaunchResult.SessionStarted -> {
+                        // BroadcastReceiver will deliver InstallSessionEvent.PendingUserAction / Success / Failure
+                    }
+                    ApkLaunchResult.OpenedFallbackInstaller -> {
+                        isInstallingUpdate = false
+                        updateStatusMsg = if (language == Language.BENGALI) {
+                            "ইনস্টলার খোলা হয়েছে। Update / Install চাপুন — আপডেটের পর লগইন চালু হবে।"
+                        } else {
+                            "Installer opened. Complete the update, then reopen to sign in."
+                        }
+                    }
+                    ApkLaunchResult.SignatureMismatch -> {
+                        isInstallingUpdate = false
+                        downloadedApk = null
+                        updateStatusMsg = null
+                        errorMessage = if (language == Language.BENGALI) {
+                            "বর্তমান অ্যাপ ও GitHub APK-এর সিগনেচার ভিন্ন। পুরনো অ্যাপ Uninstall করে 'GitHub রিলিজ' থেকে নতুন APK ইনস্টল করুন।"
+                        } else {
+                            "Downloaded APK signature differs from installed app. Uninstall once and install from 'GitHub Page'."
+                        }
+                    }
+                    ApkLaunchResult.InvalidOrStaleApk -> {
+                        isInstallingUpdate = false
+                        downloadedApk = null
+                        updateStatusMsg = null
+                        errorMessage = if (language == Language.BENGALI) {
+                            "পুরনো বা অকার্যকর APK ফাইল সরানো হয়েছে। আবার 'Update Now' চাপুন।"
+                        } else {
+                            "Cleared stale/invalid APK file. Please tap 'Update Now' again."
+                        }
+                    }
+                    is ApkLaunchResult.Error -> {
+                        isInstallingUpdate = false
+                        downloadedApk = null
+                        updateStatusMsg = null
+                        errorMessage = if (language == Language.BENGALI) {
+                            "ইনস্টলার খোলা যায়নি (${res.message})। 'GitHub রিলিজ' থেকে ডাউনলোড করুন।"
+                        } else {
+                            "Could not open installer (${res.message}). Please use 'GitHub Page'."
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    DisposableEffect(lifecycleOwner, pendingUpdate?.tagName, pendingUpdate?.apkDownloadUrl, pendingInstallAfterPermission) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME && !isDownloadingUpdate && !isInstallingUpdate) {
+                val validatedApk = pendingUpdate?.let { GitHubUpdateService.getDownloadedApkIfReady(context, it) }
+                downloadedApk = validatedApk
+                if (validatedApk != null && GitHubUpdateService.canInstallPackages(context)) {
+                    if (pendingInstallAfterPermission) {
+                        pendingInstallAfterPermission = false
+                        launchUpdateInstallOrPermission(validatedApk)
                     }
                 }
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
-    }
-
-    val launchUpdateInstallOrPermission: (File) -> Unit = { apkFile ->
-        if (!GitHubUpdateService.canInstallPackages(context)) {
-            updateStatusMsg = if (language == Language.BENGALI) {
-                "আপডেট ইনস্টল করতে Settings থেকে 'Allow from this source' অন করুন, তারপর ফিরে এসে ইনস্টল করুন।"
-            } else {
-                "Enable 'Allow from this source' in Settings, then return to install."
-            }
-            GitHubUpdateService.openUnknownSourcesSettings(context)
-        } else {
-            val launched = GitHubUpdateService.launchApkInstaller(context, apkFile)
-            if (!launched) {
-                errorMessage = if (language == Language.BENGALI) {
-                    "সরাসরি ইনস্টলার খোলা যায়নি। 'GitHub রিলিজ' থেকে ডাউনলোড করুন।"
-                } else {
-                    "Could not open installer. Please download from GitHub Release."
-                }
-            } else {
-                errorMessage = null
-                updateStatusMsg = if (language == Language.BENGALI) {
-                    "ইনস্টলার খোলা হয়েছে। Update / Install চাপুন — আপডেটের পর লগইন চালু হবে।"
-                } else {
-                    "Installer opened. Complete the update, then reopen to sign in."
-                }
-            }
-        }
     }
 
     val startPendingUpdateNow: (GitHubReleaseInfo) -> Unit = { release ->
@@ -195,13 +327,15 @@ fun AuthScreen(
             downloadedApk = ready
             launchUpdateInstallOrPermission(ready)
         } else if (release.apkDownloadUrl.isNullOrBlank()) {
+            autoInstallWhenApkReady = true
             updateStatusMsg = if (language == Language.BENGALI) {
-                "GitHub Actions-এ নতুন APK তৈরি হচ্ছে... একটু অপেক্ষা করে আবার চেক করুন অথবা GitHub রিলিজ দেখুন।"
+                "GitHub Actions-এ নতুন APK তৈরি হচ্ছে... তৈরি হওয়া মাত্রই অটো ডাউনলোড ও ইনস্টল শুরু হবে!"
             } else {
-                "GitHub Actions is building the new APK... Please wait a moment and tap Check Update, or open GitHub Release."
+                "GitHub Actions is building the new APK... Download & install will start automatically once ready!"
             }
             onCheckForUpdate()
         } else {
+            autoInstallWhenApkReady = false
             isDownloadingUpdate = true
             updateStatusMsg = if (language == Language.BENGALI) {
                 "GitHub থেকে নতুন আপডেট ডাউনলোড হচ্ছে..."
@@ -230,6 +364,18 @@ fun AuthScreen(
                     updateStatusMsg = null
                 }
             }
+        }
+    }
+
+    LaunchedEffect(pendingUpdate?.tagName, pendingUpdate?.apkDownloadUrl, autoInstallWhenApkReady) {
+        val currentPending = pendingUpdate
+        if (autoInstallWhenApkReady &&
+            currentPending != null &&
+            !currentPending.apkDownloadUrl.isNullOrBlank() &&
+            !isDownloadingUpdate &&
+            !isInstallingUpdate
+        ) {
+            startPendingUpdateNow(currentPending)
         }
     }
 
@@ -450,7 +596,7 @@ fun AuthScreen(
                             containerColor = if (downloadedApk != null) EmeraldPrimary else NegativeRed
                         ),
                         elevation = CardDefaults.cardElevation(defaultElevation = 4.dp, pressedElevation = 1.dp),
-                        enabled = !isDownloadingUpdate
+                        enabled = !isDownloadingUpdate && !isInstallingUpdate
                     ) {
                         Row(
                             modifier = Modifier
@@ -465,7 +611,7 @@ fun AuthScreen(
                                     .background(Color.White.copy(alpha = 0.2f)),
                                 contentAlignment = Alignment.Center
                             ) {
-                                if (isDownloadingUpdate) {
+                                if (isDownloadingUpdate || isInstallingUpdate) {
                                     CircularProgressIndicator(
                                         modifier = Modifier.size(24.dp),
                                         strokeWidth = 2.5.dp,
@@ -485,6 +631,12 @@ fun AuthScreen(
                                 Text(
                                     text = when {
                                         isDownloadingUpdate -> if (language == Language.BENGALI) "আপডেট ডাউনলোড হচ্ছে..." else "Downloading Update..."
+                                        isInstallingUpdate -> if (language == Language.BENGALI) "ইনস্টলার খোলা হচ্ছে..." else "Opening Installer..."
+                                        pendingUpdate.apkDownloadUrl.isNullOrBlank() -> if (language == Language.BENGALI) {
+                                            if (autoInstallWhenApkReady) "APK তৈরি হচ্ছে (অটো আপডেট হবে)..." else "নতুন আপডেট তৈরি হচ্ছে (চেক করুন)"
+                                        } else {
+                                            if (autoInstallWhenApkReady) "Building APK (Auto-updating soon)..." else "Update Building on GitHub..."
+                                        }
                                         downloadedApk != null -> if (language == Language.BENGALI) "এখনই ইনস্টল করুন" else "Install Update Now"
                                         else -> if (language == Language.BENGALI) "Update Now • এখনই আপডেট করুন" else "Update Now"
                                     },
@@ -554,13 +706,38 @@ fun AuthScreen(
                         )
                     }
 
+                    if (downloadedApk != null && !isDownloadingUpdate && !isInstallingUpdate) {
+                        TextButton(
+                            onClick = {
+                                GitHubUpdateService.clearDownloadedApks(context)
+                                downloadedApk = null
+                                errorMessage = null
+                                startPendingUpdateNow(pendingUpdate)
+                            },
+                            modifier = Modifier
+                                .align(Alignment.CenterHorizontally)
+                                .testTag("auth_redownload_apk_btn")
+                        ) {
+                            Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = if (language == Language.BENGALI)
+                                    "ইনস্টল না হলে নতুন করে ডাউনলোড করুন"
+                                else
+                                    "Re-download Update APK",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         OutlinedButton(
                             onClick = onCheckForUpdate,
-                            enabled = !isCheckingUpdate && !isDownloadingUpdate,
+                            enabled = !isCheckingUpdate && !isDownloadingUpdate && !isInstallingUpdate,
                             shape = RoundedCornerShape(10.dp),
                             modifier = Modifier
                                 .weight(1f)
@@ -572,7 +749,7 @@ fun AuthScreen(
                         }
                         OutlinedButton(
                             onClick = { GitHubUpdateService.openReleaseInBrowser(context, pendingUpdate.htmlUrl) },
-                            enabled = !isDownloadingUpdate,
+                            enabled = !isDownloadingUpdate && !isInstallingUpdate,
                             shape = RoundedCornerShape(10.dp),
                             modifier = Modifier
                                 .weight(1f)
@@ -584,6 +761,38 @@ fun AuthScreen(
                         }
                     }
                 } else {
+                    if (justUpdatedNotice) {
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = PositiveGreen.copy(alpha = 0.12f),
+                            border = BorderStroke(1.dp, PositiveGreen.copy(alpha = 0.4f)),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("auth_just_updated_banner")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.CheckCircle,
+                                    contentDescription = null,
+                                    tint = PositiveGreen,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Text(
+                                    text = if (language == Language.BENGALI)
+                                        "আপডেট সম্পন্ন হয়েছে (v${BuildConfig.VERSION_NAME}) — এখন গুগল দিয়ে লগইন করুন!"
+                                    else
+                                        "Update complete (v${BuildConfig.VERSION_NAME}) — sign in with Google below!",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = PositiveGreen
+                                )
+                            }
+                        }
+                    }
                     // PRIMARY SIGN-IN BUTTON: "গুগল দিয়ে প্রবেশ করুন" (Available when app is up to date)
                     Card(
                         onClick = {

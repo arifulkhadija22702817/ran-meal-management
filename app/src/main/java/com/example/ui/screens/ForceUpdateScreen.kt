@@ -66,13 +66,18 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import android.app.Activity
+import android.content.Intent
+import androidx.compose.runtime.collectAsState
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.BuildConfig
 import com.example.R
+import com.example.data.service.ApkLaunchResult
 import com.example.data.service.GitHubReleaseInfo
 import com.example.data.service.GitHubUpdateService
+import com.example.data.service.InstallSessionEvent
 import com.example.ui.Language
 import com.example.ui.theme.AmberSecondary
 import com.example.ui.theme.EmeraldPrimary
@@ -96,10 +101,15 @@ fun ForceUpdateScreen(
     val lifecycleOwner = LocalLifecycleOwner.current
     val coroutineScope = rememberCoroutineScope()
 
+    val installEvent by GitHubUpdateService.installEvents.collectAsState()
+
     var isDownloading by remember(release.tagName) { mutableStateOf(false) }
+    var isInstalling by remember(release.tagName) { mutableStateOf(false) }
+    var pendingInstallAfterPermission by remember(release.tagName) { mutableStateOf(false) }
+    var autoInstallWhenApkReady by remember(release.tagName) { mutableStateOf(false) }
     var downloadedBytes by remember(release.tagName) { mutableLongStateOf(0L) }
     var totalBytes by remember(release.tagName) { mutableLongStateOf(release.apkSizeBytes) }
-    var downloadedApk by remember(release.tagName) {
+    var downloadedApk by remember(release.tagName, release.apkDownloadUrl) {
         mutableStateOf(GitHubUpdateService.getDownloadedApkIfReady(context, release))
     }
     var statusMessage by remember(release.tagName) { mutableStateOf<String?>(null) }
@@ -108,53 +118,162 @@ fun ForceUpdateScreen(
         mutableStateOf(!GitHubUpdateService.canInstallPackages(context))
     }
 
-    // Re-check install permission when returning from system Unknown Sources settings
-    DisposableEffect(lifecycleOwner, downloadedApk) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                val canInstall = GitHubUpdateService.canInstallPackages(context)
-                needsInstallPermission = !canInstall
-                if (canInstall && downloadedApk != null && !isDownloading) {
+    LaunchedEffect(installEvent) {
+        when (val evt = installEvent) {
+            is InstallSessionEvent.PendingUserAction -> {
+                GitHubUpdateService.clearInstallEvent()
+                isInstalling = false
+                try {
+                    val launchIntent = Intent(evt.confirmIntent).apply {
+                        if (context !is Activity) {
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+                    }
+                    context.startActivity(launchIntent)
+                    errorMessage = null
                     statusMessage = if (language == Language.BENGALI) {
-                        "ইনস্টলার চালু হচ্ছে..."
+                        "সিস্টেম ইনস্টলার খোলা হয়েছে। অনুগ্রহ করে Update / Install চাপুন।"
                     } else {
-                        "Launching installer..."
+                        "System installer opened. Please tap Update / Install to finish."
+                    }
+                } catch (e: Exception) {
+                    val readyFile = downloadedApk
+                    if (readyFile != null && GitHubUpdateService.launchApkInstaller(context, readyFile)) {
+                        statusMessage = if (language == Language.BENGALI) {
+                            "ইনস্টলার খোলা হয়েছে। অনুগ্রহ করে Update / Install চাপুন।"
+                        } else {
+                            "Installer opened. Please tap Update / Install to finish."
+                        }
+                    } else {
+                        errorMessage = if (language == Language.BENGALI) {
+                            "ইনস্টল প্রম্পট খোলা যায়নি: ${e.localizedMessage ?: "সমস্যা"}"
+                        } else {
+                            "Could not launch install prompt: ${e.localizedMessage ?: "Error"}"
+                        }
                     }
                 }
             }
+            is InstallSessionEvent.Success -> {
+                GitHubUpdateService.clearInstallEvent()
+                isInstalling = false
+                downloadedApk = null
+                errorMessage = null
+                onRecheckUpdate()
+            }
+            is InstallSessionEvent.Failure -> {
+                GitHubUpdateService.clearInstallEvent()
+                isInstalling = false
+                if (evt.isSignatureConflict) {
+                    downloadedApk = null
+                    statusMessage = null
+                    errorMessage = if (language == Language.BENGALI) {
+                        "বর্তমান অ্যাপ ও GitHub APK-এর সিগনেচার মিলছে না! পুরনো অ্যাপ Uninstall করে নিচে 'GitHub রিলিজ' থেকে নতুন APK ইনস্টল করুন।"
+                    } else {
+                        "Signature conflict with installed app! Uninstall the old build and install from 'GitHub Page' below."
+                    }
+                } else if (evt.isCancelled) {
+                    statusMessage = if (language == Language.BENGALI) {
+                        "ইনস্টল বাতিল করা হয়েছে। আবার চেষ্টা করতে 'এখনই ইনস্টল করুন' চাপুন।"
+                    } else {
+                        "Install cancelled. Tap 'Install Downloaded Update' to retry."
+                    }
+                } else {
+                    downloadedApk = null
+                    statusMessage = null
+                    errorMessage = if (language == Language.BENGALI) {
+                        "ইনস্টল ব্যর্থ: ${evt.message}"
+                    } else {
+                        "Install failed: ${evt.message}"
+                    }
+                }
+            }
+            null -> Unit
         }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
     val startInstallOrPermission: (File) -> Unit = { apkFile ->
         if (!GitHubUpdateService.canInstallPackages(context)) {
             needsInstallPermission = true
+            pendingInstallAfterPermission = true
             errorMessage = null
             statusMessage = if (language == Language.BENGALI) {
-                "আপডেট ইনস্টল করতে Settings থেকে 'Allow from this source' চালু করুন, তারপর ফিরে এসে ইনস্টলে ট্যাপ করুন।"
+                "Settings থেকে 'Allow from this source' চালু করে ব্যাক করলেই ইনস্টল শুরু হবে।"
             } else {
-                "Enable 'Allow from this source' in Settings, then return to install the update."
+                "Enable 'Allow from this source' in Settings and return to start installing."
             }
             GitHubUpdateService.openUnknownSourcesSettings(context)
         } else {
             needsInstallPermission = false
-            val launched = GitHubUpdateService.launchApkInstaller(context, apkFile)
-            if (!launched) {
-                errorMessage = if (language == Language.BENGALI) {
-                    "সরাসরি ইনস্টলার খোলা যায়নি। নিচে 'GitHub রিলিজ' বাটন দিয়ে ডাউনলোড করুন।"
-                } else {
-                    "Could not open package installer. Use 'GitHub Release' below to install manually."
-                }
+            pendingInstallAfterPermission = false
+            isInstalling = true
+            errorMessage = null
+            statusMessage = if (language == Language.BENGALI) {
+                "আপডেট ইনস্টলার প্রস্তুত হচ্ছে..."
             } else {
-                errorMessage = null
-                statusMessage = if (language == Language.BENGALI) {
-                    "ইনস্টলার খোলা হয়েছে। অনুগ্রহ করে Update / Install চাপুন।"
-                } else {
-                    "Installer opened. Please tap Update / Install to finish."
+                "Preparing update installer..."
+            }
+            coroutineScope.launch {
+                when (val res = GitHubUpdateService.startPackageInstallerSession(context, apkFile, release)) {
+                    ApkLaunchResult.SessionStarted -> Unit
+                    ApkLaunchResult.OpenedFallbackInstaller -> {
+                        isInstalling = false
+                        statusMessage = if (language == Language.BENGALI) {
+                            "ইনস্টলার খোলা হয়েছে। অনুগ্রহ করে Update / Install চাপুন।"
+                        } else {
+                            "Installer opened. Please tap Update / Install to finish."
+                        }
+                    }
+                    ApkLaunchResult.SignatureMismatch -> {
+                        isInstalling = false
+                        downloadedApk = null
+                        statusMessage = null
+                        errorMessage = if (language == Language.BENGALI) {
+                            "বর্তমান অ্যাপ ও GitHub APK-এর সিগনেচার ভিন্ন। পুরনো অ্যাপ Uninstall করে 'GitHub রিলিজ' থেকে নতুন APK ইনস্টল করুন।"
+                        } else {
+                            "Signature mismatch with installed app. Uninstall once and install from 'GitHub Page' below."
+                        }
+                    }
+                    ApkLaunchResult.InvalidOrStaleApk -> {
+                        isInstalling = false
+                        downloadedApk = null
+                        statusMessage = null
+                        errorMessage = if (language == Language.BENGALI) {
+                            "পুরনো বা অকার্যকর APK ফাইল সরানো হয়েছে। আবার 'এখনই আপডেট করুন' চাপুন।"
+                        } else {
+                            "Removed stale/invalid APK file. Tap 'Update Now' again."
+                        }
+                    }
+                    is ApkLaunchResult.Error -> {
+                        isInstalling = false
+                        downloadedApk = null
+                        statusMessage = null
+                        errorMessage = if (language == Language.BENGALI) {
+                            "ইনস্টলার খোলা যায়নি (${res.message})। নিচে 'GitHub রিলিজ' থেকে ডাউনলোড করুন।"
+                        } else {
+                            "Could not open installer (${res.message}). Use 'GitHub Page' below."
+                        }
+                    }
                 }
             }
         }
+    }
+
+    // Re-check install permission and auto-launch installer when returning from Settings
+    DisposableEffect(lifecycleOwner, release.tagName, release.apkDownloadUrl, pendingInstallAfterPermission) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME && !isDownloading && !isInstalling) {
+                val canInstall = GitHubUpdateService.canInstallPackages(context)
+                needsInstallPermission = !canInstall
+                val validatedApk = GitHubUpdateService.getDownloadedApkIfReady(context, release)
+                downloadedApk = validatedApk
+                if (canInstall && validatedApk != null && pendingInstallAfterPermission) {
+                    pendingInstallAfterPermission = false
+                    startInstallOrPermission(validatedApk)
+                }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
     val startDownloadAndInstall: () -> Unit = {
@@ -163,8 +282,16 @@ fun ForceUpdateScreen(
             downloadedApk = readyFile
             startInstallOrPermission(readyFile)
         } else if (release.apkDownloadUrl.isNullOrBlank()) {
-            GitHubUpdateService.openReleaseInBrowser(context, release.htmlUrl)
+            autoInstallWhenApkReady = true
+            errorMessage = null
+            statusMessage = if (language == Language.BENGALI) {
+                "GitHub Actions-এ নতুন APK তৈরি হচ্ছে... তৈরি হওয়া মাত্রই অটো ডাউনলোড শুরু হবে।"
+            } else {
+                "GitHub Actions is building the new APK... Download will start automatically when ready."
+            }
+            onRecheckUpdate()
         } else {
+            autoInstallWhenApkReady = false
             isDownloading = true
             errorMessage = null
             statusMessage = if (language == Language.BENGALI) {
@@ -194,6 +321,12 @@ fun ForceUpdateScreen(
                     statusMessage = null
                 }
             }
+        }
+    }
+
+    LaunchedEffect(release.tagName, release.apkDownloadUrl, autoInstallWhenApkReady) {
+        if (autoInstallWhenApkReady && !release.apkDownloadUrl.isNullOrBlank() && !isDownloading && !isInstalling) {
+            startDownloadAndInstall()
         }
     }
 
@@ -564,7 +697,7 @@ fun ForceUpdateScreen(
                 // Primary Update CTA Button
                 Button(
                     onClick = startDownloadAndInstall,
-                    enabled = !isDownloading,
+                    enabled = !isDownloading && !isInstalling,
                     shape = RoundedCornerShape(14.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = EmeraldPrimary,
@@ -575,22 +708,58 @@ fun ForceUpdateScreen(
                         .height(54.dp)
                         .testTag("force_update_primary_btn")
                 ) {
-                    Icon(
-                        imageVector = if (downloadedApk != null) Icons.Default.InstallMobile else Icons.Default.Download,
-                        contentDescription = null,
-                        modifier = Modifier.size(20.dp)
-                    )
+                    if (isDownloading || isInstalling) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(20.dp),
+                            strokeWidth = 2.dp,
+                            color = Color.White
+                        )
+                    } else {
+                        Icon(
+                            imageVector = if (downloadedApk != null) Icons.Default.InstallMobile else Icons.Default.Download,
+                            contentDescription = null,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
                         text = when {
                             isDownloading -> if (language == Language.BENGALI) "ডাউনলোড হচ্ছে..." else "Downloading..."
+                            isInstalling -> if (language == Language.BENGALI) "ইনস্টলার খোলা হচ্ছে..." else "Opening Installer..."
                             downloadedApk != null -> if (language == Language.BENGALI) "এখনই ইনস্টল করুন" else "Install Downloaded Update"
                             release.apkDownloadUrl != null -> if (language == Language.BENGALI) "এখনই আপডেট করুন" else "Update Now (Download & Install)"
-                            else -> if (language == Language.BENGALI) "GitHub থেকে ডাউনলোড করুন" else "Download from GitHub"
+                            else -> if (language == Language.BENGALI) {
+                                if (autoInstallWhenApkReady) "APK তৈরি হচ্ছে (অপেক্ষা করুন)..." else "আপডেট প্রস্তুত আছে কিনা চেক করুন"
+                            } else {
+                                if (autoInstallWhenApkReady) "Building APK (Auto-downloading soon)..." else "Check When Build Finishes"
+                            }
                         },
                         fontWeight = FontWeight.Bold,
                         fontSize = 15.sp
                     )
+                }
+
+                if (downloadedApk != null && !isDownloading && !isInstalling) {
+                    TextButton(
+                        onClick = {
+                            GitHubUpdateService.clearDownloadedApks(context)
+                            downloadedApk = null
+                            errorMessage = null
+                            startDownloadAndInstall()
+                        },
+                        modifier = Modifier.testTag("force_update_redownload_btn")
+                    ) {
+                        Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = if (language == Language.BENGALI)
+                                "ইনস্টল না হলে পুনরায় ডাউনলোড করুন"
+                            else
+                                "Re-download Update APK",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
                 }
 
                 Spacer(modifier = Modifier.height(12.dp))

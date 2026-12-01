@@ -1,25 +1,61 @@
 package com.example.data.service
 
+import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageInfo
+import android.content.pm.PackageInstaller
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import android.util.Log
 import androidx.core.content.FileProvider
+import androidx.core.content.pm.PackageInfoCompat
 import com.example.BuildConfig
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.StringReader
+import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 import javax.xml.parsers.DocumentBuilderFactory
 import org.xml.sax.InputSource
+
+sealed interface InstallSessionEvent {
+    data class PendingUserAction(val eventId: Long, val confirmIntent: Intent) : InstallSessionEvent
+    data class Success(val eventId: Long) : InstallSessionEvent
+    data class Failure(
+        val eventId: Long,
+        val status: Int,
+        val message: String,
+        val isSignatureConflict: Boolean = false,
+        val isCancelled: Boolean = false
+    ) : InstallSessionEvent
+}
+
+sealed interface ApkInstallCheck {
+    data object Ready : ApkInstallCheck
+    data object StaleOrInvalid : ApkInstallCheck
+    data object SignatureMismatch : ApkInstallCheck
+}
+
+sealed interface ApkLaunchResult {
+    data object SessionStarted : ApkLaunchResult
+    data object OpenedFallbackInstaller : ApkLaunchResult
+    data object SignatureMismatch : ApkLaunchResult
+    data object InvalidOrStaleApk : ApkLaunchResult
+    data class Error(val message: String) : ApkLaunchResult
+}
 
 data class GitHubReleaseInfo(
     val tagName: String,
@@ -89,7 +125,11 @@ object GitHubUpdateService {
     private const val KEY_GITHUB_TOKEN = "github_api_token"
     private const val KEY_BASELINE_COMMIT_SHA = "baseline_commit_sha"
     private const val KEY_BASELINE_VERSION_CODE = "baseline_version_code"
+    private const val KEY_LAST_SEEN_VERSION_CODE = "last_seen_version_code"
     private const val TOKEN_PLACEHOLDER = "YOUR_GITHUB_READONLY_TOKEN"
+
+    private val _installEvents = MutableStateFlow<InstallSessionEvent?>(null)
+    val installEvents: StateFlow<InstallSessionEvent?> = _installEvents.asStateFlow()
 
     private val apiClient by lazy {
         OkHttpClient.Builder()
@@ -515,12 +555,36 @@ object GitHubUpdateService {
         val savedToken = prefs.getString(KEY_GITHUB_TOKEN, null)
         val savedBaselineSha = prefs.getString(KEY_BASELINE_COMMIT_SHA, null)
         val savedBaselineVer = prefs.getInt(KEY_BASELINE_VERSION_CODE, -1)
+        val savedLastSeenVer = prefs.getInt(KEY_LAST_SEEN_VERSION_CODE, -1)
         prefs.edit().clear().apply()
         prefs.edit().apply {
             if (!savedToken.isNullOrBlank()) putString(KEY_GITHUB_TOKEN, savedToken)
             if (!savedBaselineSha.isNullOrBlank()) putString(KEY_BASELINE_COMMIT_SHA, savedBaselineSha)
             if (savedBaselineVer >= 0) putInt(KEY_BASELINE_VERSION_CODE, savedBaselineVer)
+            if (savedLastSeenVer >= 0) putInt(KEY_LAST_SEEN_VERSION_CODE, savedLastSeenVer)
         }.apply()
+    }
+
+    /**
+     * Returns true once after the app upgrades to a higher VERSION_CODE,
+     * cleaning up leftover downloaded update APKs.
+     */
+    fun consumeJustUpdatedNotice(context: Context): Boolean {
+        val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val prevVer = prefs.getInt(KEY_LAST_SEEN_VERSION_CODE, -1)
+        val currentVer = BuildConfig.VERSION_CODE
+        if (prevVer <= 0) {
+            prefs.edit().putInt(KEY_LAST_SEEN_VERSION_CODE, currentVer).apply()
+            return false
+        }
+        return if (currentVer > prevVer) {
+            prefs.edit().putInt(KEY_LAST_SEEN_VERSION_CODE, currentVer).apply()
+            clearDownloadedApks(context)
+            clearCachedUpdate(context)
+            true
+        } else {
+            false
+        }
     }
 
     suspend fun fetchLiveDiagnostics(context: Context): Pair<UpdateCheckResult, GitHubLiveDiagnostics> =
@@ -622,6 +686,7 @@ object GitHubUpdateService {
                 }
 
                 if (latestCommit != null && hasCommitChangedSinceBaseline(context, latestCommit.sha)) {
+                    // Never point to an older/equal parsedRelease APK while CI is still building the new commit's APK.
                     val pendingRelease = GitHubReleaseInfo(
                         tagName = "commit-${latestCommit.sha.take(7)}",
                         versionName = "${BuildConfig.VERSION_NAME}+${latestCommit.sha.take(7)}",
@@ -630,11 +695,11 @@ object GitHubUpdateService {
                         releaseNotes = latestCommit.message.ifBlank { "New commit pushed to GitHub." },
                         htmlUrl = "https://github.com/$repo/releases",
                         publishedAt = latestCommit.date,
-                        apkDownloadUrl = parsedRelease?.apkDownloadUrl,
-                        apkFileName = parsedRelease?.apkFileName,
-                        apkSizeBytes = parsedRelease?.apkSizeBytes ?: 0L,
+                        apkDownloadUrl = null,
+                        apkFileName = null,
+                        apkSizeBytes = 0L,
                         commitSha = latestCommit.sha,
-                        apkApiAssetUrl = parsedRelease?.apkApiAssetUrl
+                        apkApiAssetUrl = null
                     )
                     saveCachedUpdate(context, pendingRelease)
                     val diag = GitHubLiveDiagnostics(
@@ -880,11 +945,127 @@ object GitHubUpdateService {
         if (release.apkDownloadUrl.isNullOrBlank()) return null
         val updatesDir = File(context.cacheDir, "updates")
         val target = File(updatesDir, "messmate-${release.versionName}.apk")
-        return if (target.exists() && target.length() > 1024 && isValidApkHeader(target)) {
-            if (release.apkSizeBytes <= 0L || target.length() == release.apkSizeBytes) target else null
-        } else {
-            null
+        if (!target.exists() || target.length() <= 1024 || !isValidApkHeader(target)) {
+            return null
         }
+        if (release.apkSizeBytes > 0L && target.length() != release.apkSizeBytes) {
+            target.delete()
+            return null
+        }
+        return when (verifyApkForInstall(context, target, release)) {
+            ApkInstallCheck.Ready -> target
+            ApkInstallCheck.StaleOrInvalid,
+            ApkInstallCheck.SignatureMismatch -> {
+                target.delete()
+                null
+            }
+        }
+    }
+
+    fun clearDownloadedApks(context: Context) {
+        try {
+            val updatesDir = File(context.cacheDir, "updates")
+            updatesDir.listFiles()?.forEach { file ->
+                if (file.name.endsWith(".apk") || file.name.endsWith(".tmp")) {
+                    file.delete()
+                }
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to clear downloaded APKs: ${e.message}")
+        }
+    }
+
+    internal fun isArchiveVersionAcceptable(
+        archiveVersionCode: Long,
+        installedVersionCode: Long,
+        expectedReleaseVersionCode: Int
+    ): Boolean {
+        if (archiveVersionCode <= 0L) return false
+        if (archiveVersionCode < installedVersionCode) return false
+        if (expectedReleaseVersionCode > 0 && archiveVersionCode < expectedReleaseVersionCode.toLong()) {
+            return false
+        }
+        return true
+    }
+
+    internal fun doSigningDigestsMatch(
+        installedDigests: Set<String>,
+        archiveDigests: Set<String>
+    ): Boolean {
+        if (installedDigests.isEmpty() || archiveDigests.isEmpty()) return true
+        return installedDigests.any { it in archiveDigests }
+    }
+
+    @Suppress("DEPRECATION")
+    fun verifyApkForInstall(
+        context: Context,
+        apkFile: File,
+        expectedRelease: GitHubReleaseInfo? = null
+    ): ApkInstallCheck {
+        if (!apkFile.exists() || apkFile.length() <= 1024 || !isValidApkHeader(apkFile)) {
+            return ApkInstallCheck.StaleOrInvalid
+        }
+        return try {
+            val pm = context.packageManager
+            val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                PackageManager.GET_SIGNING_CERTIFICATES
+            } else {
+                PackageManager.GET_SIGNATURES
+            }
+            val archiveInfo = pm.getPackageArchiveInfo(apkFile.absolutePath, flags)
+                ?: return ApkInstallCheck.StaleOrInvalid
+
+            if (!archiveInfo.packageName.isNullOrBlank() && archiveInfo.packageName != context.packageName) {
+                Log.w(TAG, "Archive package mismatch: ${archiveInfo.packageName} vs ${context.packageName}")
+                return ApkInstallCheck.StaleOrInvalid
+            }
+
+            val archiveVersionCode = PackageInfoCompat.getLongVersionCode(archiveInfo)
+            val installedInfo = pm.getPackageInfo(context.packageName, flags)
+            val installedVersionCode = PackageInfoCompat.getLongVersionCode(installedInfo)
+
+            if (!isArchiveVersionAcceptable(
+                    archiveVersionCode = archiveVersionCode,
+                    installedVersionCode = installedVersionCode,
+                    expectedReleaseVersionCode = expectedRelease?.versionCode ?: 0
+                )
+            ) {
+                Log.w(TAG, "Stale APK rejected: archiveVer=$archiveVersionCode installedVer=$installedVersionCode expectedVer=${expectedRelease?.versionCode}")
+                return ApkInstallCheck.StaleOrInvalid
+            }
+
+            val installedDigests = extractSigningDigests(installedInfo)
+            val archiveDigests = extractSigningDigests(archiveInfo)
+            if (!doSigningDigestsMatch(installedDigests, archiveDigests)) {
+                Log.w(TAG, "APK signature mismatch! installed=$installedDigests archive=$archiveDigests")
+                return ApkInstallCheck.SignatureMismatch
+            }
+
+            ApkInstallCheck.Ready
+        } catch (e: Exception) {
+            Log.w(TAG, "verifyApkForInstall error (falling back to Ready): ${e.message}")
+            ApkInstallCheck.Ready
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun extractSigningDigests(packageInfo: PackageInfo): Set<String> {
+        val signatures = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            packageInfo.signingInfo?.let { info ->
+                if (info.hasMultipleSigners()) info.apkContentsSigners else info.signingCertificateHistory
+            }
+        } else {
+            packageInfo.signatures
+        } ?: return emptySet()
+
+        val md = MessageDigest.getInstance("SHA-256")
+        return signatures.mapNotNull { sig ->
+            try {
+                md.digest(sig.toByteArray()).joinToString(":") { "%02X".format(it) }
+            } catch (_: Exception) {
+                null
+            }
+        }.toSet()
     }
 
     private fun isValidApkHeader(file: File): Boolean {
@@ -912,11 +1093,7 @@ object GitHubUpdateService {
         }
 
         val updatesDir = File(context.cacheDir, "updates").apply { mkdirs() }
-        updatesDir.listFiles()?.forEach { file ->
-            if (file.name.endsWith(".apk") || file.name.endsWith(".tmp")) {
-                file.delete()
-            }
-        }
+        clearDownloadedApks(context)
 
         val tempFile = File(updatesDir, "messmate-${release.versionName}.apk.tmp")
         val finalFile = File(updatesDir, "messmate-${release.versionName}.apk")
@@ -995,6 +1172,135 @@ object GitHubUpdateService {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             context.startActivity(intent)
+        }
+    }
+
+    fun onPackageInstallerCallback(
+        context: Context,
+        status: Int,
+        statusMessage: String,
+        confirmIntent: Intent?
+    ) {
+        val eventId = System.nanoTime()
+        when (status) {
+            PackageInstaller.STATUS_PENDING_USER_ACTION -> {
+                if (confirmIntent != null) {
+                    _installEvents.value = InstallSessionEvent.PendingUserAction(eventId, confirmIntent)
+                } else {
+                    _installEvents.value = InstallSessionEvent.Failure(
+                        eventId = eventId,
+                        status = status,
+                        message = "System installer confirmation intent missing."
+                    )
+                }
+            }
+            PackageInstaller.STATUS_SUCCESS -> {
+                clearDownloadedApks(context)
+                _installEvents.value = InstallSessionEvent.Success(eventId)
+            }
+            PackageInstaller.STATUS_FAILURE_ABORTED -> {
+                _installEvents.value = InstallSessionEvent.Failure(
+                    eventId = eventId,
+                    status = status,
+                    message = statusMessage.ifBlank { "Installation cancelled by user." },
+                    isCancelled = true
+                )
+            }
+            PackageInstaller.STATUS_FAILURE_CONFLICT -> {
+                clearDownloadedApks(context)
+                _installEvents.value = InstallSessionEvent.Failure(
+                    eventId = eventId,
+                    status = status,
+                    message = statusMessage.ifBlank { "Package signature conflict with existing install." },
+                    isSignatureConflict = true
+                )
+            }
+            else -> {
+                val isSigConflict = statusMessage.contains("INSTALL_FAILED_UPDATE_INCOMPATIBLE", ignoreCase = true) ||
+                    statusMessage.contains("signatures", ignoreCase = true) ||
+                    statusMessage.contains("conflict", ignoreCase = true)
+                clearDownloadedApks(context)
+                _installEvents.value = InstallSessionEvent.Failure(
+                    eventId = eventId,
+                    status = status,
+                    message = statusMessage.ifBlank { "Installation failed (code $status)." },
+                    isSignatureConflict = isSigConflict
+                )
+            }
+        }
+    }
+
+    fun clearInstallEvent() {
+        _installEvents.value = null
+    }
+
+    suspend fun startPackageInstallerSession(
+        context: Context,
+        apkFile: File,
+        expectedRelease: GitHubReleaseInfo? = null
+    ): ApkLaunchResult = withContext(Dispatchers.IO) {
+        when (verifyApkForInstall(context, apkFile, expectedRelease)) {
+            ApkInstallCheck.SignatureMismatch -> {
+                clearDownloadedApks(context)
+                return@withContext ApkLaunchResult.SignatureMismatch
+            }
+            ApkInstallCheck.StaleOrInvalid -> {
+                clearDownloadedApks(context)
+                return@withContext ApkLaunchResult.InvalidOrStaleApk
+            }
+            ApkInstallCheck.Ready -> Unit
+        }
+
+        _installEvents.value = null
+        val appContext = context.applicationContext
+        var session: PackageInstaller.Session? = null
+        try {
+            val packageInstaller = appContext.packageManager.packageInstaller
+            val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
+                setAppPackageName(appContext.packageName)
+                setSize(apkFile.length())
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
+                }
+            }
+            val sessionId = packageInstaller.createSession(params)
+            session = packageInstaller.openSession(sessionId)
+
+            session.openWrite("messmate_update.apk", 0, apkFile.length()).use { out ->
+                FileInputStream(apkFile).use { input ->
+                    val buffer = ByteArray(64 * 1024)
+                    while (true) {
+                        val read = input.read(buffer)
+                        if (read == -1) break
+                        out.write(buffer, 0, read)
+                    }
+                    session.fsync(out)
+                }
+            }
+
+            val callbackIntent = Intent(appContext, UpdateInstallReceiver::class.java).apply {
+                action = "${appContext.packageName}.ACTION_UPDATE_INSTALL_STATUS"
+            }
+            val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
+            } else {
+                PendingIntent.FLAG_UPDATE_CURRENT
+            }
+            val pendingIntent = PendingIntent.getBroadcast(appContext, sessionId, callbackIntent, flags)
+            session.commit(pendingIntent.intentSender)
+            ApkLaunchResult.SessionStarted
+        } catch (e: Exception) {
+            Log.w(TAG, "PackageInstaller session failed, falling back to ACTION_VIEW: ${e.message}")
+            try {
+                session?.abandon()
+            } catch (_: Exception) {
+            }
+            val fallbackOk = launchApkInstaller(context, apkFile)
+            if (fallbackOk) {
+                ApkLaunchResult.OpenedFallbackInstaller
+            } else {
+                ApkLaunchResult.Error(e.localizedMessage ?: "Failed to launch installer")
+            }
         }
     }
 
