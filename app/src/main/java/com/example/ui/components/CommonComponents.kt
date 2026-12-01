@@ -15,10 +15,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Logout
-import androidx.compose.material.icons.filled.AdminPanelSettings
-import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Language
-import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
@@ -78,95 +75,66 @@ fun MessTopBar(
     userPhotoUrl: String? = null,
     onToggleLanguage: () -> Unit,
     onSignOut: () -> Unit,
-    onSwitchToAdmin: (() -> Unit)? = null,
     onCheckForUpdate: (() -> Unit)? = null
 ) {
     var showProfileDialog by remember { mutableStateOf(false) }
 
     TopAppBar(
         title = {
-            Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = EmeraldPrimary.copy(alpha = 0.14f),
-                border = BorderStroke(1.2.dp, AmberSecondary.copy(alpha = 0.7f)),
-                tonalElevation = 2.dp,
-                modifier = Modifier
-                    .size(42.dp)
-                    .testTag("header_app_logo")
+            Row(
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Image(
-                    painter = painterResource(id = R.drawable.ic_messmate_logo_1793280490399),
-                    contentDescription = if (language == Language.BENGALI) "অ্যাপ লোগো" else "App Logo",
-                    contentScale = ContentScale.Crop,
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = EmeraldPrimary.copy(alpha = 0.14f),
+                    border = BorderStroke(1.5.dp, AmberSecondary.copy(alpha = 0.75f)),
+                    tonalElevation = 2.dp,
                     modifier = Modifier
-                        .fillMaxSize()
-                        .clip(RoundedCornerShape(12.dp))
-                )
-            }
-        },
-        actions = {
-            // Language Toggle Button
-            IconButton(
-                onClick = onToggleLanguage,
-                modifier = Modifier
-                    .testTag("language_toggle_btn")
-                    .size(36.dp)
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f))
-                        .padding(horizontal = 6.dp, vertical = 4.dp)
+                        .size(52.dp)
+                        .testTag("header_app_logo")
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.Language,
-                        contentDescription = "Language",
-                        modifier = Modifier.size(14.dp),
-                        tint = MaterialTheme.colorScheme.onPrimaryContainer
-                    )
-                    Spacer(modifier = Modifier.width(2.dp))
-                    Text(
-                        text = language.label,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                    Image(
+                        painter = painterResource(id = R.drawable.ic_messmate_logo_1793280490399),
+                        contentDescription = if (language == Language.BENGALI) "অ্যাপ লোগো" else "App Logo",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .clip(RoundedCornerShape(14.dp))
                     )
                 }
-            }
 
-            // Switch to Admin Button (When user is in member mode)
-            if (!isAdmin && onSwitchToAdmin != null) {
+                Spacer(modifier = Modifier.width(10.dp))
+
+                // Language Toggle Pill placed right next to the logo
                 Surface(
-                    onClick = onSwitchToAdmin,
-                    shape = RoundedCornerShape(20.dp),
-                    color = AmberSecondary.copy(alpha = 0.15f),
-                    border = BorderStroke(1.dp, AmberSecondary.copy(alpha = 0.6f)),
-                    modifier = Modifier
-                        .padding(horizontal = 4.dp)
-                        .testTag("switch_to_admin_button")
+                    onClick = onToggleLanguage,
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)),
+                    modifier = Modifier.testTag("language_toggle_btn")
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                     ) {
                         Icon(
-                            imageVector = Icons.Default.AdminPanelSettings,
-                            contentDescription = "Admin Login",
-                            tint = AmberSecondary,
-                            modifier = Modifier.size(16.dp)
+                            imageVector = Icons.Default.Language,
+                            contentDescription = if (language == Language.BENGALI) "ভাষা পরিবর্তন" else "Change Language",
+                            modifier = Modifier.size(16.dp),
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer
                         )
                         Spacer(modifier = Modifier.width(4.dp))
                         Text(
-                            text = if (language == Language.BENGALI) "অ্যাডমিন লগইন" else "Admin Login",
-                            color = AmberSecondary,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold
+                            text = language.label,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer
                         )
                     }
                 }
             }
-
+        },
+        actions = {
             // User Profile Photo and Gmail Display (Top Right)
             if (!userEmail.isNullOrBlank()) {
                 Surface(
@@ -177,27 +145,27 @@ fun MessTopBar(
                         color = if (isAdmin) AmberSecondary.copy(alpha = 0.5f) else MaterialTheme.colorScheme.outlineVariant
                     ),
                     modifier = Modifier
-                        .padding(horizontal = 2.dp)
+                        .padding(horizontal = 4.dp)
                         .clickable { showProfileDialog = true }
                         .testTag("user_profile_header_chip")
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.padding(start = 3.dp, end = 8.dp, top = 3.dp, bottom = 3.dp)
+                        modifier = Modifier.padding(start = 4.dp, end = 10.dp, top = 4.dp, bottom = 4.dp)
                     ) {
                         if (!userPhotoUrl.isNullOrBlank()) {
                             AsyncImage(
                                 model = userPhotoUrl,
                                 contentDescription = "Profile Photo",
                                 modifier = Modifier
-                                    .size(26.dp)
+                                    .size(28.dp)
                                     .clip(CircleShape),
                                 contentScale = ContentScale.Crop
                             )
                         } else {
                             Box(
                                 modifier = Modifier
-                                    .size(26.dp)
+                                    .size(28.dp)
                                     .clip(CircleShape)
                                     .background(if (isAdmin) AmberSecondary else EmeraldPrimary),
                                 contentAlignment = Alignment.Center
@@ -219,7 +187,7 @@ fun MessTopBar(
                                 color = MaterialTheme.colorScheme.onSurface,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.widthIn(max = 110.dp)
+                                modifier = Modifier.widthIn(max = 135.dp)
                             )
                             Text(
                                 text = if (isAdmin)
@@ -238,15 +206,13 @@ fun MessTopBar(
             // Exit / Sign Out
             IconButton(
                 onClick = onSignOut,
-                modifier = Modifier
-                    .testTag("sign_out_button")
-                    .size(36.dp)
+                modifier = Modifier.testTag("sign_out_button")
             ) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Filled.Logout,
                     contentDescription = "Exit / Sign Out",
                     tint = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.size(20.dp)
+                    modifier = Modifier.size(22.dp)
                 )
             }
         },

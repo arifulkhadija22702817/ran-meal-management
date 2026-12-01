@@ -566,11 +566,6 @@ fun MainAppContent(
                 userPhotoUrl = currentAuthUser?.photoUrl?.toString(),
                 onToggleLanguage = { viewModel.toggleLanguage() },
                 onSignOut = { showSignOutConfirmDialog = true },
-                // Rule 7: Admin access is completely HIDDEN from general users.
-                // Only shown if current user's Gmail matches registered managerEmail OR if mess has no admin yet.
-                onSwitchToAdmin = if (!isAdmin && (isRegisteredManager || canClaimFirstAdmin)) {
-                    { requestAdminUnlock() }
-                } else null,
                 onCheckForUpdate = onCheckForUpdate
             )
         }
@@ -580,8 +575,8 @@ fun MainAppContent(
                 .fillMaxSize()
                 .padding(innerPadding)
         ) {
-            // Helper Banner for Manager who hasn't unlocked admin yet
-            if (!isAdmin && isRegisteredManager) {
+            // Helper Banner below header for Admin Login / Initial Admin Setup
+            if (!isAdmin && (isRegisteredManager || canClaimFirstAdmin)) {
                 Surface(
                     color = AmberSecondary.copy(alpha = 0.15f),
                     shape = RoundedCornerShape(10.dp),
@@ -608,20 +603,28 @@ fun MainAppContent(
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = if (language == Language.BENGALI)
-                                    "অ্যাডমিন পাসওয়ার্ড দিয়ে আনলক করুন"
-                                else
-                                    "Unlock with your admin password",
+                                text = if (isRegisteredManager) {
+                                    if (language == Language.BENGALI)
+                                        "অ্যাডমিন পাসওয়ার্ড দিয়ে আনলক করুন"
+                                    else
+                                        "Unlock with your admin password"
+                                } else {
+                                    if (language == Language.BENGALI)
+                                        "অ্যাডমিন হিসেবে সেটআপ করুন"
+                                    else
+                                        "Set up admin access"
+                                },
                                 style = MaterialTheme.typography.bodySmall,
                                 fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                         }
                         TextButton(
-                            onClick = { requestAdminUnlock() }
+                            onClick = { requestAdminUnlock() },
+                            modifier = Modifier.testTag("below_header_admin_login_button")
                         ) {
                             Text(
-                                text = if (language == Language.BENGALI) "আনলক করুন" else "Unlock",
+                                text = if (language == Language.BENGALI) "অ্যাডমিন লগইন" else "Admin Login",
                                 fontWeight = FontWeight.Bold,
                                 color = AmberSecondary
                             )
