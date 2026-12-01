@@ -49,6 +49,24 @@ data class GitHubCommitSummary(
     val date: String
 )
 
+data class GitHubLiveDiagnostics(
+    val checkedAtMs: Long,
+    val repo: String,
+    val installedVersionName: String,
+    val installedVersionCode: Int,
+    val installedCommitSha: String,
+    val latestRelease: GitHubReleaseInfo?,
+    val latestCommit: GitHubCommitSummary?,
+    val releasesHttpCode: Int,
+    val commitsHttpCode: Int,
+    val hasTokenConfigured: Boolean,
+    val isUpdateRequired: Boolean,
+    val statusTitleBn: String,
+    val statusTitleEn: String,
+    val statusDetailBn: String,
+    val statusDetailEn: String
+)
+
 object GitHubUpdateService {
     private const val TAG = "GitHubUpdateService"
     private const val PREFS_NAME = "messmate_update_prefs"
@@ -63,6 +81,7 @@ object GitHubUpdateService {
     private const val KEY_REQUIRED_APK_NAME = "required_apk_name"
     private const val KEY_REQUIRED_APK_SIZE = "required_apk_size"
     private const val KEY_REQUIRED_COMMIT_SHA = "required_commit_sha"
+    private const val KEY_GITHUB_TOKEN = "github_api_token"
 
     private val apiClient by lazy {
         OkHttpClient.Builder()
@@ -312,66 +331,119 @@ object GitHubUpdateService {
             .apply()
     }
 
-    fun clearCachedUpdate(context: Context) {
+    fun saveGitHubToken(context: Context, token: String) {
+        val clean = token.trim()
         val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        prefs.edit().clear().apply()
+        if (clean.isBlank()) {
+            prefs.edit().remove(KEY_GITHUB_TOKEN).apply()
+        } else {
+            prefs.edit().putString(KEY_GITHUB_TOKEN, clean).apply()
+        }
     }
 
-    suspend fun checkForUpdate(context: Context): UpdateCheckResult = withContext(Dispatchers.IO) {
-        val repo = BuildConfig.GITHUB_REPO.trim()
-        if (repo.isBlank()) {
-            return@withContext UpdateCheckResult.UpToDate()
+    fun getGitHubToken(context: Context): String {
+        val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        return prefs.getString(KEY_GITHUB_TOKEN, "")?.trim().orEmpty()
+    }
+
+    fun clearCachedUpdate(context: Context) {
+        val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val savedToken = prefs.getString(KEY_GITHUB_TOKEN, null)
+        prefs.edit().clear().apply()
+        if (!savedToken.isNullOrBlank()) {
+            prefs.edit().putString(KEY_GITHUB_TOKEN, savedToken).apply()
         }
+    }
 
-        try {
-            // 1. Check /releases/latest first
-            var releaseJsonBody: String? = null
-            var releasesHttpCode = 0
-
-            executeGitHubGet("https://api.github.com/repos/$repo/releases/latest").use { response ->
-                releasesHttpCode = response.code
-                if (response.isSuccessful) {
-                    releaseJsonBody = response.body?.string()
-                }
+    suspend fun fetchLiveDiagnostics(context: Context): Pair<UpdateCheckResult, GitHubLiveDiagnostics> =
+        withContext(Dispatchers.IO) {
+            val repo = BuildConfig.GITHUB_REPO.trim()
+            val token = getGitHubToken(context)
+            val now = System.currentTimeMillis()
+            if (repo.isBlank()) {
+                val diag = GitHubLiveDiagnostics(
+                    checkedAtMs = now,
+                    repo = repo,
+                    installedVersionName = BuildConfig.VERSION_NAME,
+                    installedVersionCode = BuildConfig.VERSION_CODE,
+                    installedCommitSha = BuildConfig.GIT_COMMIT_SHA,
+                    latestRelease = null,
+                    latestCommit = null,
+                    releasesHttpCode = 0,
+                    commitsHttpCode = 0,
+                    hasTokenConfigured = token.isNotBlank(),
+                    isUpdateRequired = false,
+                    statusTitleBn = "GitHub রিপো সেট করা নেই",
+                    statusTitleEn = "GitHub Repo Not Configured",
+                    statusDetailBn = "BuildConfig.GITHUB_REPO খালি আছে।",
+                    statusDetailEn = "BuildConfig.GITHUB_REPO is empty."
+                )
+                return@withContext Pair(UpdateCheckResult.UpToDate(), diag)
             }
 
-            // Fallback: if /releases/latest is 404, try listing /releases?per_page=1
-            if (releaseJsonBody == null && releasesHttpCode == 404) {
-                executeGitHubGet("https://api.github.com/repos/$repo/releases?per_page=1").use { response ->
+            try {
+                var releaseJsonBody: String? = null
+                var releasesHttpCode = 0
+
+                executeGitHubGet("https://api.github.com/repos/$repo/releases/latest", token).use { response ->
+                    releasesHttpCode = response.code
                     if (response.isSuccessful) {
-                        val arrBody = response.body?.string().orEmpty()
-                        releaseJsonBody = parseFirstReleaseFromArray(arrBody)
+                        releaseJsonBody = response.body?.string()
                     }
                 }
-            }
 
-            if (!releaseJsonBody.isNullOrBlank()) {
-                val versionJsonUrl = findVersionJsonAssetUrl(releaseJsonBody!!)
-                val versionJsonText = if (!versionJsonUrl.isNullOrBlank()) {
-                    fetchSmallText(versionJsonUrl)
-                } else null
+                if (releaseJsonBody == null && (releasesHttpCode == 404 || releasesHttpCode == 401 || releasesHttpCode == 403)) {
+                    executeGitHubGet("https://api.github.com/repos/$repo/releases?per_page=1", token).use { response ->
+                        if (response.isSuccessful) {
+                            val arrBody = response.body?.string().orEmpty()
+                            releaseJsonBody = parseFirstReleaseFromArray(arrBody)
+                            if (releaseJsonBody != null) releasesHttpCode = response.code
+                        }
+                    }
+                }
 
-                val release = parseReleaseJson(releaseJsonBody!!, versionJsonText)
-                if (release != null) {
+                var parsedRelease: GitHubReleaseInfo? = null
+                if (!releaseJsonBody.isNullOrBlank()) {
+                    val versionJsonUrl = findVersionJsonAssetUrl(releaseJsonBody!!)
+                    val versionJsonText = if (!versionJsonUrl.isNullOrBlank()) {
+                        fetchSmallText(versionJsonUrl, token)
+                    } else null
+                    parsedRelease = parseReleaseJson(releaseJsonBody!!, versionJsonText)
+                }
+
+                val (commitHttpCode, latestCommit) = fetchLatestCommit(repo, token)
+
+                if (parsedRelease != null) {
                     val needsUpdate = isRemoteVersionNewer(
                         currentVersionCode = BuildConfig.VERSION_CODE,
                         currentVersionName = BuildConfig.VERSION_NAME,
-                        remoteVersionCode = release.versionCode,
-                        remoteVersionName = release.versionName
+                        remoteVersionCode = parsedRelease.versionCode,
+                        remoteVersionName = parsedRelease.versionName
                     )
                     if (needsUpdate) {
-                        saveCachedUpdate(context, release)
-                        return@withContext UpdateCheckResult.UpdateRequired(release)
+                        saveCachedUpdate(context, parsedRelease)
+                        val diag = GitHubLiveDiagnostics(
+                            checkedAtMs = now,
+                            repo = repo,
+                            installedVersionName = BuildConfig.VERSION_NAME,
+                            installedVersionCode = BuildConfig.VERSION_CODE,
+                            installedCommitSha = BuildConfig.GIT_COMMIT_SHA,
+                            latestRelease = parsedRelease,
+                            latestCommit = latestCommit,
+                            releasesHttpCode = releasesHttpCode,
+                            commitsHttpCode = commitHttpCode,
+                            hasTokenConfigured = token.isNotBlank(),
+                            isUpdateRequired = true,
+                            statusTitleBn = "নতুন আপডেট পাওয়া গেছে!",
+                            statusTitleEn = "New GitHub Update Found!",
+                            statusDetailBn = "GitHub-এ নতুন ভার্সন ${parsedRelease.tagName} পাওয়া গেছে। অ্যাপ লক করা হবে এবং আপডেট করতে হবে।",
+                            statusDetailEn = "New version ${parsedRelease.tagName} is live on GitHub. Access is locked until updated."
+                        )
+                        return@withContext Pair(UpdateCheckResult.UpdateRequired(parsedRelease), diag)
                     }
                 }
-            }
 
-            // 2. Also check latest GitHub commit on default branch
-            val (commitHttpCode, latestCommit) = fetchLatestCommit(repo)
-
-            if (latestCommit != null) {
-                // If this APK was built by GitHub CI (has GIT_COMMIT_SHA) and a newer commit was pushed, lock immediately!
-                if (isCommitShaNewer(BuildConfig.GIT_COMMIT_SHA, latestCommit.sha)) {
+                if (latestCommit != null && isCommitShaNewer(BuildConfig.GIT_COMMIT_SHA, latestCommit.sha)) {
                     val pendingRelease = GitHubReleaseInfo(
                         tagName = "commit-${latestCommit.sha.take(7)}",
                         versionName = "${BuildConfig.VERSION_NAME}+${latestCommit.sha.take(7)}",
@@ -380,77 +452,177 @@ object GitHubUpdateService {
                         releaseNotes = latestCommit.message.ifBlank { "New commit pushed to GitHub." },
                         htmlUrl = "https://github.com/$repo/releases",
                         publishedAt = latestCommit.date,
-                        apkDownloadUrl = null,
-                        apkFileName = null,
-                        apkSizeBytes = 0L,
+                        apkDownloadUrl = parsedRelease?.apkDownloadUrl,
+                        apkFileName = parsedRelease?.apkFileName,
+                        apkSizeBytes = parsedRelease?.apkSizeBytes ?: 0L,
                         commitSha = latestCommit.sha
                     )
                     saveCachedUpdate(context, pendingRelease)
-                    return@withContext UpdateCheckResult.UpdateRequired(pendingRelease)
+                    val diag = GitHubLiveDiagnostics(
+                        checkedAtMs = now,
+                        repo = repo,
+                        installedVersionName = BuildConfig.VERSION_NAME,
+                        installedVersionCode = BuildConfig.VERSION_CODE,
+                        installedCommitSha = BuildConfig.GIT_COMMIT_SHA,
+                        latestRelease = pendingRelease,
+                        latestCommit = latestCommit,
+                        releasesHttpCode = releasesHttpCode,
+                        commitsHttpCode = commitHttpCode,
+                        hasTokenConfigured = token.isNotBlank(),
+                        isUpdateRequired = true,
+                        statusTitleBn = "GitHub-এ নতুন Push পাওয়া গেছে!",
+                        statusTitleEn = "New GitHub Push Detected!",
+                        statusDetailBn = "নতুন commit (${latestCommit.sha.take(7)}) পাওয়া গেছে। আপডেট না করা পর্যন্ত অ্যাপ লক থাকবে।",
+                        statusDetailEn = "New commit (${latestCommit.sha.take(7)}) detected on GitHub. Access is locked until updated."
+                    )
+                    return@withContext Pair(UpdateCheckResult.UpdateRequired(pendingRelease), diag)
                 }
 
-                // If no release has ever been published on GitHub yet (404 on releases, 200 on commits)
-                if (releaseJsonBody == null) {
-                    return@withContext UpdateCheckResult.NoReleasePublishedYet(
-                        shortCommitSha = latestCommit.sha.take(7),
-                        commitMessage = latestCommit.message
+                if (latestCommit != null && parsedRelease == null) {
+                    val diag = GitHubLiveDiagnostics(
+                        checkedAtMs = now,
+                        repo = repo,
+                        installedVersionName = BuildConfig.VERSION_NAME,
+                        installedVersionCode = BuildConfig.VERSION_CODE,
+                        installedCommitSha = BuildConfig.GIT_COMMIT_SHA,
+                        latestRelease = null,
+                        latestCommit = latestCommit,
+                        releasesHttpCode = releasesHttpCode,
+                        commitsHttpCode = commitHttpCode,
+                        hasTokenConfigured = token.isNotBlank(),
+                        isUpdateRequired = false,
+                        statusTitleBn = "কোড Push হয়েছে, APK Release নেই",
+                        statusTitleEn = "Commit Found, No APK Release Yet",
+                        statusDetailBn = "GitHub-এ সর্বশেষ commit (${latestCommit.sha.take(7)}) দেখা যাচ্ছে, তবে এখনো কোনো Release APK পাবলিশ হয়নি। GitHub Actions ট্যাবে বিল্ড স্ট্যাটাস দেখুন।",
+                        statusDetailEn = "Latest commit (${latestCommit.sha.take(7)}) found on GitHub, but no Release APK is published yet. Check GitHub Actions."
+                    )
+                    return@withContext Pair(
+                        UpdateCheckResult.NoReleasePublishedYet(latestCommit.sha.take(7), latestCommit.message),
+                        diag
                     )
                 }
 
-                clearCachedUpdate(context)
-                val parsedRelease = parseReleaseJson(releaseJsonBody!!)
-                return@withContext UpdateCheckResult.UpToDate(
-                    parsedRelease?.versionName ?: BuildConfig.VERSION_NAME
-                )
-            }
-
-            // 3. If both /releases and /commits returned 404 -> repo is Private or doesn't exist
-            if (releasesHttpCode == 404 && commitHttpCode == 404) {
-                val cached = getCachedRequiredUpdate(context)
-                if (cached != null) {
-                    return@withContext UpdateCheckResult.UpdateRequired(cached)
+                if (releasesHttpCode == 404 && commitHttpCode == 404) {
+                    val cached = getCachedRequiredUpdate(context)
+                    val diag = GitHubLiveDiagnostics(
+                        checkedAtMs = now,
+                        repo = repo,
+                        installedVersionName = BuildConfig.VERSION_NAME,
+                        installedVersionCode = BuildConfig.VERSION_CODE,
+                        installedCommitSha = BuildConfig.GIT_COMMIT_SHA,
+                        latestRelease = cached,
+                        latestCommit = null,
+                        releasesHttpCode = releasesHttpCode,
+                        commitsHttpCode = commitHttpCode,
+                        hasTokenConfigured = token.isNotBlank(),
+                        isUpdateRequired = cached != null,
+                        statusTitleBn = "GitHub রিপোজিটরি Private বা 404",
+                        statusTitleEn = "GitHub Repo Private or 404",
+                        statusDetailBn = "GitHub API থেকে 404 এসেছে। আপনার GitHub repo যদি Private হয়, তবে নিচে Read-Only GitHub Token দিন অথবা repo-টি Public করুন।",
+                        statusDetailEn = "GitHub API returned 404. If your repo is Private, enter a read-only GitHub Token below or make the repo Public."
+                    )
+                    val res = if (cached != null) {
+                        UpdateCheckResult.UpdateRequired(cached)
+                    } else {
+                        UpdateCheckResult.CheckFailed("GitHub HTTP 404", isRepoPrivateOrMissing = true)
+                    }
+                    return@withContext Pair(res, diag)
                 }
-                return@withContext UpdateCheckResult.CheckFailed(
-                    message = "GitHub repo returned 404 (private repo or unreachable)",
-                    isRepoPrivateOrMissing = true
-                )
-            }
 
-            if (releasesHttpCode !in 200..299 && releasesHttpCode != 404) {
+                if (parsedRelease != null) {
+                    clearCachedUpdate(context)
+                    val diag = GitHubLiveDiagnostics(
+                        checkedAtMs = now,
+                        repo = repo,
+                        installedVersionName = BuildConfig.VERSION_NAME,
+                        installedVersionCode = BuildConfig.VERSION_CODE,
+                        installedCommitSha = BuildConfig.GIT_COMMIT_SHA,
+                        latestRelease = parsedRelease,
+                        latestCommit = latestCommit,
+                        releasesHttpCode = releasesHttpCode,
+                        commitsHttpCode = commitHttpCode,
+                        hasTokenConfigured = token.isNotBlank(),
+                        isUpdateRequired = false,
+                        statusTitleBn = "অ্যাপটি সর্বশেষ ভার্সনে আছে",
+                        statusTitleEn = "App Is Up to Date",
+                        statusDetailBn = "বর্তমান ভার্সন v${BuildConfig.VERSION_NAME} (#${BuildConfig.VERSION_CODE}) এবং GitHub সর্বশেষ রিলিজ ${parsedRelease.tagName} সমান বা আপডেটেড।",
+                        statusDetailEn = "Installed v${BuildConfig.VERSION_NAME} (#${BuildConfig.VERSION_CODE}) matches GitHub latest release ${parsedRelease.tagName}."
+                    )
+                    return@withContext Pair(UpdateCheckResult.UpToDate(parsedRelease.versionName), diag)
+                }
+
                 val cached = getCachedRequiredUpdate(context)
-                return@withContext if (cached != null) {
+                val diag = GitHubLiveDiagnostics(
+                    checkedAtMs = now,
+                    repo = repo,
+                    installedVersionName = BuildConfig.VERSION_NAME,
+                    installedVersionCode = BuildConfig.VERSION_CODE,
+                    installedCommitSha = BuildConfig.GIT_COMMIT_SHA,
+                    latestRelease = cached,
+                    latestCommit = latestCommit,
+                    releasesHttpCode = releasesHttpCode,
+                    commitsHttpCode = commitHttpCode,
+                    hasTokenConfigured = token.isNotBlank(),
+                    isUpdateRequired = cached != null,
+                    statusTitleBn = "GitHub যাচাই ব্যর্থ (HTTP $releasesHttpCode)",
+                    statusTitleEn = "GitHub Check Failed (HTTP $releasesHttpCode)",
+                    statusDetailBn = "সার্ভার থেকে HTTP $releasesHttpCode / $commitHttpCode উত্তর এসেছে।",
+                    statusDetailEn = "Received HTTP $releasesHttpCode / $commitHttpCode from GitHub."
+                )
+                val res = if (cached != null) {
                     UpdateCheckResult.UpdateRequired(cached)
                 } else {
                     UpdateCheckResult.CheckFailed("GitHub HTTP $releasesHttpCode")
                 }
-            }
-
-            clearCachedUpdate(context)
-            UpdateCheckResult.UpToDate()
-        } catch (e: Exception) {
-            Log.w(TAG, "GitHub update check failed: ${e.message}")
-            val cached = getCachedRequiredUpdate(context)
-            if (cached != null) {
-                UpdateCheckResult.UpdateRequired(cached)
-            } else {
-                UpdateCheckResult.CheckFailed(e.localizedMessage ?: "Network error")
+                Pair(res, diag)
+            } catch (e: Exception) {
+                Log.w(TAG, "fetchLiveDiagnostics failed: ${e.message}")
+                val cached = getCachedRequiredUpdate(context)
+                val diag = GitHubLiveDiagnostics(
+                    checkedAtMs = now,
+                    repo = repo,
+                    installedVersionName = BuildConfig.VERSION_NAME,
+                    installedVersionCode = BuildConfig.VERSION_CODE,
+                    installedCommitSha = BuildConfig.GIT_COMMIT_SHA,
+                    latestRelease = cached,
+                    latestCommit = null,
+                    releasesHttpCode = 0,
+                    commitsHttpCode = 0,
+                    hasTokenConfigured = token.isNotBlank(),
+                    isUpdateRequired = cached != null,
+                    statusTitleBn = "ইন্টারনেট বা সংযোগ সমস্যা",
+                    statusTitleEn = "Network / Connection Error",
+                    statusDetailBn = e.localizedMessage ?: "GitHub-এর সাথে সংযোগ পাওয়া যায়নি।",
+                    statusDetailEn = e.localizedMessage ?: "Could not reach GitHub."
+                )
+                val res = if (cached != null) {
+                    UpdateCheckResult.UpdateRequired(cached)
+                } else {
+                    UpdateCheckResult.CheckFailed(e.localizedMessage ?: "Network error")
+                }
+                Pair(res, diag)
             }
         }
+
+    suspend fun checkForUpdate(context: Context): UpdateCheckResult {
+        return fetchLiveDiagnostics(context).first
     }
 
-    private fun executeGitHubGet(url: String): okhttp3.Response {
-        val request = Request.Builder()
+    private fun executeGitHubGet(url: String, token: String = ""): okhttp3.Response {
+        val builder = Request.Builder()
             .url(url)
             .header("Accept", "application/vnd.github+json")
             .header("User-Agent", "MessMate-Android/${BuildConfig.VERSION_NAME}")
             .header("Cache-Control", "no-cache")
-            .build()
-        return apiClient.newCall(request).execute()
+        if (token.isNotBlank()) {
+            builder.header("Authorization", "Bearer $token")
+        }
+        return apiClient.newCall(builder.build()).execute()
     }
 
-    private fun fetchLatestCommit(repo: String): Pair<Int, GitHubCommitSummary?> {
+    private fun fetchLatestCommit(repo: String, token: String = ""): Pair<Int, GitHubCommitSummary?> {
         return try {
-            executeGitHubGet("https://api.github.com/repos/$repo/commits?per_page=1").use { response ->
+            executeGitHubGet("https://api.github.com/repos/$repo/commits?per_page=1", token).use { response ->
                 val code = response.code
                 val summary = if (response.isSuccessful) {
                     parseLatestCommitJson(response.body?.string().orEmpty())
@@ -462,13 +634,15 @@ object GitHubUpdateService {
         }
     }
 
-    private fun fetchSmallText(url: String): String? {
+    private fun fetchSmallText(url: String, token: String = ""): String? {
         return try {
-            val req = Request.Builder()
+            val builder = Request.Builder()
                 .url(url)
                 .header("User-Agent", "MessMate-Android/${BuildConfig.VERSION_NAME}")
-                .build()
-            apiClient.newCall(req).execute().use { resp ->
+            if (token.isNotBlank()) {
+                builder.header("Authorization", "Bearer $token")
+            }
+            apiClient.newCall(builder.build()).execute().use { resp ->
                 if (resp.isSuccessful) resp.body?.string() else null
             }
         } catch (_: Exception) {

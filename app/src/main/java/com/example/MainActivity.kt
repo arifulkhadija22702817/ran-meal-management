@@ -59,6 +59,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.data.repository.MessRepository
+import com.example.data.service.GitHubLiveDiagnostics
 import com.example.data.service.GitHubReleaseInfo
 import com.example.data.service.GitHubUpdateService
 import com.example.data.service.UpdateCheckResult
@@ -72,6 +73,7 @@ import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.BazaarScreen
 import com.example.ui.screens.DashboardScreen
 import com.example.ui.screens.ForceUpdateScreen
+import com.example.ui.screens.GitHubUpdateTabScreen
 import com.example.ui.screens.JomaTkScreen
 import com.example.ui.screens.MealSheetScreen
 import com.example.ui.screens.ReportsScreen
@@ -145,6 +147,8 @@ fun AppRoot() {
     var isInitialUpdateCheckDone by remember { mutableStateOf(requiredUpdate != null) }
     var isManualUpdateChecking by remember { mutableStateOf(false) }
     var manualUpdateNotice by remember { mutableStateOf<String?>(null) }
+    var liveDiagnostics by remember { mutableStateOf<GitHubLiveDiagnostics?>(null) }
+    var showPreAuthUpdateTab by remember { mutableStateOf(false) }
 
     val runUpdateCheck: (Boolean) -> Unit = { manual ->
         coroutineScope.launch {
@@ -152,7 +156,9 @@ fun AppRoot() {
                 isManualUpdateChecking = true
                 manualUpdateNotice = null
             }
-            when (val res = GitHubUpdateService.checkForUpdate(appContext)) {
+            val (res, diag) = GitHubUpdateService.fetchLiveDiagnostics(appContext)
+            liveDiagnostics = diag
+            when (res) {
                 is UpdateCheckResult.UpdateRequired -> {
                     requiredUpdate = res.release
                     manualUpdateNotice = null
@@ -185,9 +191,9 @@ fun AppRoot() {
                     if (manual && requiredUpdate == null) {
                         val msg = if (res.isRepoPrivateOrMissing) {
                             if (language == Language.BENGALI)
-                                "GitHub রিপোজিটরি (404) পাওয়া যায়নি। আপনার GitHub repo Private থাকলে Public করুন, নাহলে অ্যাপ থেকে রিলিজ চেক করা যাবে না।"
+                                "GitHub রিপোজিটরি (404) পাওয়া যায়নি। Private repo হলে 'অ্যাপ আপডেট' ট্যাবে Token দিন অথবা repo Public করুন।"
                             else
-                                "GitHub repo returned 404 (Private or unreachable). Make the repository Public so the app can read Releases."
+                                "GitHub repo returned 404 (Private or unreachable). Add a token in the App Update tab or make the repo Public."
                         } else {
                             if (language == Language.BENGALI)
                                 "GitHub থেকে আপডেট যাচাই করা যায়নি: ${res.message}"
@@ -267,7 +273,20 @@ fun AppRoot() {
                 currentUser = null
                 performSignOut(context, credentialManager, coroutineScope) {}
             },
-            onCheckForUpdate = { runUpdateCheck(true) }
+            liveDiagnostics = liveDiagnostics,
+            isCheckingUpdate = isManualUpdateChecking,
+            onCheckForUpdate = { runUpdateCheck(true) },
+            onTriggerForceUpdateGate = { release -> requiredUpdate = release }
+        )
+    } else if (showPreAuthUpdateTab) {
+        GitHubUpdateTabScreen(
+            language = language,
+            diagnostics = liveDiagnostics,
+            isChecking = isManualUpdateChecking,
+            onRefreshCheck = { runUpdateCheck(true) },
+            onTriggerForceUpdateGate = { release -> requiredUpdate = release },
+            onToggleLanguage = { viewModel.toggleLanguage() },
+            onBack = { showPreAuthUpdateTab = false }
         )
     } else {
         AuthScreen(
@@ -312,7 +331,11 @@ fun AppRoot() {
             },
             isCheckingUpdate = isManualUpdateChecking,
             updateCheckNotice = manualUpdateNotice,
-            onCheckForUpdate = { runUpdateCheck(true) }
+            onCheckForUpdate = { runUpdateCheck(true) },
+            onOpenUpdateTab = {
+                showPreAuthUpdateTab = true
+                runUpdateCheck(true)
+            }
         )
     }
 }
@@ -324,7 +347,10 @@ fun MainAppContent(
     onDismissAdminDialog: () -> Unit = {},
     onRequestAdminDialog: () -> Unit = {},
     onSignedOut: () -> Unit,
-    onCheckForUpdate: () -> Unit = {}
+    liveDiagnostics: GitHubLiveDiagnostics? = null,
+    isCheckingUpdate: Boolean = false,
+    onCheckForUpdate: () -> Unit = {},
+    onTriggerForceUpdateGate: (GitHubReleaseInfo) -> Unit = {}
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
     var selectedTabIndex by remember { mutableIntStateOf(0) }
@@ -355,9 +381,20 @@ fun MainAppContent(
     val copiedMealDates by viewModel.copiedMealDates.collectAsState()
     val available45Dates = remember(selectedDate) { viewModel.getAvailable45Dates() }
 
+    var previousIsAdmin by remember { mutableStateOf(isAdmin) }
     LaunchedEffect(isAdmin) {
-        if (!isAdmin && selectedTabIndex >= 6) {
-            selectedTabIndex = 0
+        if (previousIsAdmin != isAdmin) {
+            if (!isAdmin) {
+                when (selectedTabIndex) {
+                    8 -> selectedTabIndex = 6
+                    6, 7 -> selectedTabIndex = 0
+                }
+            } else {
+                if (selectedTabIndex == 6) {
+                    selectedTabIndex = 8
+                }
+            }
+            previousIsAdmin = isAdmin
         }
     }
 
@@ -614,11 +651,15 @@ fun MainAppContent(
             }
 
 
+            val hasPendingUpdate = liveDiagnostics?.isUpdateRequired == true ||
+                (liveDiagnostics?.latestCommit != null && liveDiagnostics.latestRelease == null)
+
             NavigationTabRow(
                 selectedTabIndex = selectedTabIndex,
                 onTabSelected = { selectedTabIndex = it },
                 language = language,
-                isAdmin = isAdmin
+                isAdmin = isAdmin,
+                hasPendingUpdate = hasPendingUpdate
             )
 
             Box(modifier = Modifier.fillMaxSize()) {
@@ -724,6 +765,14 @@ fun MainAppContent(
                             language = language,
                             onUpdateMember = { viewModel.saveMember(it) }
                         )
+                    } else {
+                        GitHubUpdateTabScreen(
+                            language = language,
+                            diagnostics = liveDiagnostics,
+                            isChecking = isCheckingUpdate,
+                            onRefreshCheck = onCheckForUpdate,
+                            onTriggerForceUpdateGate = onTriggerForceUpdateGate
+                        )
                     }
                     7 -> if (isAdmin) {
                         AdminAuditScreen(
@@ -783,6 +832,15 @@ fun MainAppContent(
                             onToggleBazaarDutyCompleted = { duty, completed -> viewModel.toggleBazaarDutyCompleted(duty, completed) },
                             onDeleteBazaarDuty = { id, label -> viewModel.deleteBazaarDuty(id, label) },
                             onUpdateMember = { viewModel.saveMember(it) }
+                        )
+                    }
+                    8 -> if (isAdmin) {
+                        GitHubUpdateTabScreen(
+                            language = language,
+                            diagnostics = liveDiagnostics,
+                            isChecking = isCheckingUpdate,
+                            onRefreshCheck = onCheckForUpdate,
+                            onTriggerForceUpdateGate = onTriggerForceUpdateGate
                         )
                     }
                 }

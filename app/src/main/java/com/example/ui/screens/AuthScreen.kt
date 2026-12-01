@@ -99,7 +99,8 @@ fun AuthScreen(
     onAuthSuccess: () -> Unit = onMemberAuthSuccess,
     isCheckingUpdate: Boolean = false,
     updateCheckNotice: String? = null,
-    onCheckForUpdate: () -> Unit = {}
+    onCheckForUpdate: () -> Unit = {},
+    onOpenUpdateTab: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
@@ -419,6 +420,36 @@ fun AuthScreen(
                                 style = MaterialTheme.typography.bodySmall,
                                 color = EmeraldPrimary,
                                 textAlign = TextAlign.Center
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.height(8.dp))
+
+                        Button(
+                            onClick = onOpenUpdateTab,
+                            shape = RoundedCornerShape(10.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = AmberSecondary.copy(alpha = 0.16f),
+                                contentColor = AmberSecondary
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("auth_open_update_tab_btn")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.SystemUpdate,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = if (language == Language.BENGALI)
+                                    "অ্যাপ আপডেট ট্যাব দেখুন"
+                                else
+                                    "Open App Update Tab",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold
                             )
                         }
                     }

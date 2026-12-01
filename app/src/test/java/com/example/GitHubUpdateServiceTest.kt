@@ -148,4 +148,17 @@ class GitHubUpdateServiceTest {
         assertEquals("9f8e7d6c5b4a", commit!!.sha)
         assertEquals("Add mandatory GitHub update gate", commit.message)
     }
+
+    @Test
+    fun testGitHubTokenPersistsAcrossClearCachedUpdate() {
+        val context = org.robolectric.RuntimeEnvironment.getApplication()
+        GitHubUpdateService.saveGitHubToken(context, "  ghp_example_readonly_token  ")
+        assertEquals("ghp_example_readonly_token", GitHubUpdateService.getGitHubToken(context))
+
+        GitHubUpdateService.clearCachedUpdate(context)
+        assertEquals("ghp_example_readonly_token", GitHubUpdateService.getGitHubToken(context))
+
+        GitHubUpdateService.saveGitHubToken(context, "")
+        assertEquals("", GitHubUpdateService.getGitHubToken(context))
+    }
 }
