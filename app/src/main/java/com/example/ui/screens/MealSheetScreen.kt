@@ -70,14 +70,17 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.annotation.DrawableRes
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.R
 import com.example.data.model.DailyMeal
 import com.example.data.model.Member
 import com.example.ui.Language
@@ -684,21 +687,32 @@ fun MealSheetScreen(
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
                 ) {
                     Column(modifier = Modifier.padding(12.dp)) {
+                        val isDarkTheme = isSystemInDarkTheme()
+                        val morningIconTint = if (isDarkTheme) Color(0xFFFB923C) else Color(0xFFEA580C)
+                        val noonIconTint = if (isDarkTheme) Color(0xFFFBBF24) else Color(0xFFD97706)
+                        val nightIconTint = if (isDarkTheme) Color(0xFF818CF8) else Color(0xFF4F46E5)
+
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceAround
                         ) {
                             MealStatItem(
                                 label = if (language == Language.BENGALI) "সকাল মোট" else "Breakfast",
-                                count = totalB
+                                count = totalB,
+                                iconRes = R.drawable.ic_meal_morning,
+                                iconTint = morningIconTint
                             )
                             MealStatItem(
                                 label = if (language == Language.BENGALI) "দুপুর মোট" else "Lunch",
-                                count = totalL
+                                count = totalL,
+                                iconRes = R.drawable.ic_meal_noon,
+                                iconTint = noonIconTint
                             )
                             MealStatItem(
                                 label = if (language == Language.BENGALI) "রাত মোট" else "Dinner",
-                                count = totalD
+                                count = totalD,
+                                iconRes = R.drawable.ic_meal_night,
+                                iconTint = nightIconTint
                             )
                             MealStatItem(
                                 label = if (language == Language.BENGALI) "সর্বমোট মিল" else "Total Meals",
@@ -962,10 +976,17 @@ fun MealSheetScreen(
 
                         Spacer(modifier = Modifier.height(14.dp))
 
+                        val isDark = isSystemInDarkTheme()
+                        val morningTint = if (isDark) Color(0xFFFB923C) else Color(0xFFEA580C)
+                        val noonTint = if (isDark) Color(0xFFFBBF24) else Color(0xFFD97706)
+                        val nightTint = if (isDark) Color(0xFF818CF8) else Color(0xFF4F46E5)
+
                         // 2. MEAL TOGGLES: Strictly Admin / Manager Only (Disabled for regular users)
                         // Breakfast: 0 / 0.5 (Half Pot) / 1.0 (Full Pot)
                         VibrantMealSelectorRow(
-                            mealName = if (language == Language.BENGALI) "🌅 সকাল (Breakfast)" else "🌅 Breakfast",
+                            mealName = if (language == Language.BENGALI) "সকাল (Breakfast)" else "Breakfast",
+                            mealIconRes = R.drawable.ic_meal_morning,
+                            mealIconTint = morningTint,
                             currentValue = bVal,
                             language = language,
                             allowHalfPot = true,
@@ -985,7 +1006,9 @@ fun MealSheetScreen(
 
                         // Lunch: strictly ONLY 0 (বন্ধ) or 1 (ফুল পট) - NO half pot!
                         VibrantMealSelectorRow(
-                            mealName = if (language == Language.BENGALI) "☀️ দুপুর (Lunch)" else "☀️ Lunch",
+                            mealName = if (language == Language.BENGALI) "দুপুর (Lunch)" else "Lunch",
+                            mealIconRes = R.drawable.ic_meal_noon,
+                            mealIconTint = noonTint,
                             currentValue = lVal,
                             language = language,
                             allowHalfPot = false,
@@ -1005,7 +1028,9 @@ fun MealSheetScreen(
 
                         // Dinner: strictly ONLY 0 (বন্ধ) or 1 (ফুল পট) - NO half pot!
                         VibrantMealSelectorRow(
-                            mealName = if (language == Language.BENGALI) "🌙 রাত (Dinner)" else "🌙 Dinner",
+                            mealName = if (language == Language.BENGALI) "রাত (Dinner)" else "Dinner",
+                            mealIconRes = R.drawable.ic_meal_night,
+                            mealIconTint = nightTint,
                             currentValue = dVal,
                             language = language,
                             allowHalfPot = false,
@@ -1267,6 +1292,8 @@ private fun PresentMealToggleButton(
 @Composable
 private fun VibrantMealSelectorRow(
     mealName: String,
+    @DrawableRes mealIconRes: Int,
+    mealIconTint: Color,
     currentValue: Double,
     language: Language,
     allowHalfPot: Boolean = true,
@@ -1279,12 +1306,31 @@ private fun VibrantMealSelectorRow(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(
-                text = mealName,
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurface
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(26.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(mealIconTint.copy(alpha = 0.14f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        painter = painterResource(id = mealIconRes),
+                        contentDescription = mealName,
+                        tint = mealIconTint,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+                Text(
+                    text = mealName,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            }
 
             // Current status indicator pill
             val statusColor = when {
@@ -1426,14 +1472,29 @@ private fun VibrantOptionButton(
 private fun MealStatItem(
     label: String,
     count: Double,
-    isHighlighted: Boolean = false
+    isHighlighted: Boolean = false,
+    @DrawableRes iconRes: Int? = null,
+    iconTint: Color = MaterialTheme.colorScheme.onSurfaceVariant
 ) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            if (iconRes != null) {
+                Icon(
+                    painter = painterResource(id = iconRes),
+                    contentDescription = label,
+                    tint = iconTint,
+                    modifier = Modifier.size(13.dp)
+                )
+            }
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
         Text(
             text = String.format(Locale.US, "%.1f", count),
             style = MaterialTheme.typography.titleMedium,
